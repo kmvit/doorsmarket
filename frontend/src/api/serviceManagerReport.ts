@@ -17,6 +17,7 @@ export interface ServiceManagerReportMeasurement {
   panels_count: number
   openings_total: number      // проёмы + панели
   tariff_exceeded: boolean    // больше 60 проёмов — шкала не описывает
+  weekend_supplement: string
   measurement_sum: string
   distance_km: string | null
   distance_sum: string
@@ -42,7 +43,19 @@ export interface ServiceManagerReport {
     distance_sum: string
     total: string
   }
-  city_tariffs: { city_id: number; city_name: string; openings: { up_to: number; amount: string }[]; distance_rate: string }[]
+  city_tariffs: {
+    city_id: number
+    city_name: string
+    scheme: 'tiers' | 'per_opening'
+    openings: { up_to: number; amount: string }[]
+    distance_rate: string
+    weekend_rate: string
+    base_rate: string
+    opening_rate: string
+    pocket_rate: string
+    partition_rate: string
+    overlay_rate: string
+  }[]
   service_managers: ServiceManagerReportRow[]
 }
 

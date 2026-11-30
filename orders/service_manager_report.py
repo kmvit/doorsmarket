@@ -4,7 +4,7 @@
 
 По каждому выполненному за период замеру:
 - количество проёмов — все проёмы плюс все панели в них;
-- сумма по замеру — по шкале от количества проёмов города салона;
+- сумма по замеру — по схеме города салона с доплатой за выходной;
 - удалённость — км × ставку города, если она не оплачена клиентом на месте;
 - итого по замеру = сумма по замеру + удалённость;
 - замер, оплаченный клиентом на месте (галочка в условиях объекта), в отчёте
@@ -25,11 +25,11 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from users.models import City
+from users.models import City, MeasurementPayScheme
 
 from .api_views import get_measurements_queryset_for_user
 from .designer_report import REPORT_ROLES, _date, _ids, _user_name
-from .models import DistancePayment
+from .models import DistancePayment, DoorType
 
 DEFAULT_TARIFF = City().measurement_tariff()
 
@@ -80,6 +80,9 @@ def build_report(request, city_tariffs):
     # Каждая панель в проёме («галочка» + количество) в расчёте — как ещё один проём
     measurements = qs.annotate(
         openings_count=Count('openings', distinct=True),
+        pocket_count=Count('openings', filter=Q(openings__door_type=DoorType.POCKET)),
+        partition_count=Count('openings', filter=Q(openings__door_type=DoorType.PARTITION)),
+        overlay_count=Count('openings', filter=Q(openings__door_type=DoorType.OVERLAY)),
         panels_count=Sum('openings__panels_count', filter=Q(openings__has_panels=True)),
     ).order_by('done_at', 'id')
 
@@ -99,17 +102,25 @@ def build_report(request, city_tariffs):
             }
         order = m.request.order
         city = order.salon.city
-        if city.pk not in city_tariffs:
-            city_tariffs[city.pk] = (city.name, city.measurement_tariff(), city.measurement_km_rate)
-        _, tariff, km_rate = city_tariffs[city.pk]
+        city_tariffs[city.pk] = city
         panels = m.panels_count or 0
         openings_total = m.openings_count + panels
-        base, tariff_exceeded = measurement_sum(openings_total, tariff)
+        if city.measurement_pay_scheme == MeasurementPayScheme.PER_OPENING:
+            ordinary_count = openings_total - m.pocket_count - m.partition_count - m.overlay_count
+            base = (city.measurement_base_rate + ordinary_count * city.measurement_opening_rate
+                    + m.pocket_count * city.measurement_pocket_rate
+                    + m.partition_count * city.measurement_partition_rate
+                    + m.overlay_count * city.measurement_overlay_rate)
+            tariff_exceeded = False
+        else:
+            base, tariff_exceeded = measurement_sum(openings_total, city.measurement_tariff())
+        weekend = city.measurement_weekend_rate if timezone.localdate(m.done_at).weekday() >= 5 else Decimal(0)
+        base += weekend
         counted_km = m.distance_km if m.distance_payment == DistancePayment.INVOICE and m.distance_km else Decimal(0)
-        distance = (counted_km * km_rate).quantize(Decimal('0.01'))
+        distance = (counted_km * city.measurement_km_rate).quantize(Decimal('0.01'))
         if m.paid_on_site:
             # Замер оплачен клиентом на месте — в отчёте он есть, в зарплату не идёт
-            base = distance = Decimal(0)
+            base = weekend = distance = Decimal(0)
         total = base + distance
 
         g['measurements_count'] += 1
@@ -136,6 +147,7 @@ def build_report(request, city_tariffs):
             'openings_total': openings_total,
             'tariff_exceeded': tariff_exceeded,
             'measurement_sum': base,
+            'weekend_supplement': weekend,
             'distance_km': m.distance_km,
             'distance_sum': distance,
             'total': total,
@@ -147,16 +159,24 @@ def _json_row(row):
     return {
         **row,
         'measurement_sum': _money(row['measurement_sum']),
+        'weekend_supplement': _money(row['weekend_supplement']),
         'distance_km': f"{row['distance_km']:.1f}" if row['distance_km'] is not None else None,
         'distance_sum': _money(row['distance_sum']),
         'total': _money(row['total']),
     }
 
 
-def _tariff_data(tariff, km_rate):
+def _tariff_data(city):
     return {
-        'openings': [{'up_to': limit, 'amount': _money(amount)} for limit, amount in tariff],
-        'distance_rate': _money(km_rate),
+        'openings': [{'up_to': limit, 'amount': _money(amount)} for limit, amount in city.measurement_tariff()],
+        'scheme': city.measurement_pay_scheme,
+        'distance_rate': _money(city.measurement_km_rate),
+        'weekend_rate': _money(city.measurement_weekend_rate),
+        'base_rate': _money(city.measurement_base_rate),
+        'opening_rate': _money(city.measurement_opening_rate),
+        'pocket_rate': _money(city.measurement_pocket_rate),
+        'partition_rate': _money(city.measurement_partition_rate),
+        'overlay_rate': _money(city.measurement_overlay_rate),
     }
 
 
@@ -182,8 +202,8 @@ class ServiceManagerReportView(APIView):
             'measurements': [_json_row(r) for r in g['measurements']],
         } for g in groups]
         city_rates = [
-            {'city_id': city_id, 'city_name': name, **_tariff_data(tariff, km_rate)}
-            for city_id, (name, tariff, km_rate) in sorted(city_tariffs.items(), key=lambda item: item[1][0])
+            {'city_id': city.pk, 'city_name': city.name, **_tariff_data(city)}
+            for city in sorted(city_tariffs.values(), key=lambda city: city.name)
         ]
         return Response({
             'totals': {
@@ -194,7 +214,7 @@ class ServiceManagerReportView(APIView):
                 'distance_sum': _money(sum((g['distance_sum'] for g in groups), Decimal(0))),
                 'total': _money(sum((g['total'] for g in groups), Decimal(0))),
             },
-            'tariff': city_rates[0] if len(city_rates) == 1 else _tariff_data(DEFAULT_TARIFF, City().measurement_km_rate),
+            'tariff': city_rates[0] if len(city_rates) == 1 else _tariff_data(City()),
             'city_tariffs': city_rates,
             'service_managers': rows,
         })

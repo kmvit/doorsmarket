@@ -1,5 +1,4 @@
 import InstallerPaymentChoice from '../complaints/InstallerPaymentChoice'
-import OrderPickerModal from '../../pages/Installations/OrderPickerModal'
 import type { Complaint } from '../../types/complaints'
 import { complaintsAPI } from '../../api/complaints'
 import { canManageService } from '../../types/auth'
@@ -47,8 +46,6 @@ const AssignModal = ({ installation, complaint, preset, onClose, onDone }: Props
   const target = complaint ?? installation
   const editing = Boolean(visit || complaint?.planned_installation_date)
   const [paid, setPaid] = useState(complaint?.installer_work_paid ?? null)
-  const [pickingOrder, setPickingOrder] = useState(false)
-  const [orderId, setOrderId] = useState(complaint?.source_order ?? null)
   const [delegate, setDelegate] = useState(false)
   const [installers, setInstallers] = useState<Installer[]>([])
   const [assignments, setAssignments] = useState(() => {
@@ -127,8 +124,8 @@ const AssignModal = ({ installation, complaint, preset, onClose, onDone }: Props
 
   const save = async () => {
     setError(null)
-    if (complaint && (paid === null || (paid && !orderId))) {
-      setError(paid === null ? 'Укажите, оплачивается ли работа монтажника.' : 'Привяжите заказ к рекламации.')
+    if (complaint && paid === null) {
+      setError('Укажите, оплачивается ли работа монтажника.')
       return
     }
     if (!assignments.length) { setError('Выберите монтажника'); return }
@@ -152,7 +149,6 @@ const AssignModal = ({ installation, complaint, preset, onClose, onDone }: Props
       if (complaint) {
         const payment = paid === null ? undefined : {
           installer_work_paid: paid,
-          source_order_id: paid && orderId !== complaint.source_order ? orderId ?? undefined : undefined,
         }
         const updated = delegate
           ? await complaintsAPI.planInstallation(complaint.id, periods[0].installer_id, '', true, undefined, payment)
@@ -190,13 +186,6 @@ const AssignModal = ({ installation, complaint, preset, onClose, onDone }: Props
         {complaint && complaint.installer_work_paid == null && (
           <InstallerPaymentChoice value={paid} onChange={setPaid} />
         )}
-        {complaint && paid && !complaint.source_order && (
-          <button type="button" className="mb-3 text-primary-700 underline" onClick={() => setPickingOrder(true)}>
-            {orderId ? `Заказ №${orderId}` : 'Привязать заказ'}
-          </button>
-        )}
-        {pickingOrder && <OrderPickerModal title="Заказ для рекламации" onClose={() => setPickingOrder(false)}
-          onPick={(chosen) => { setOrderId(chosen); setPickingOrder(false) }} />}
         <div className="mb-4">
           <p className="text-sm font-medium text-gray-700 mb-1">Монтажники</p>
           {installers.length === 0 ? (

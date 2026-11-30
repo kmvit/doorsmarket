@@ -301,6 +301,8 @@ def order_attachment_name(inst, f):
 
 
 def _attach_to_order(inst, f):
+    if not inst.order_id:
+        return
     from orders.models import OrderAttachment
     OrderAttachment.objects.create(
         order=inst.order, file=f.file.name,
@@ -607,6 +609,10 @@ def payment_acts(inst):
 def payment_subject(inst, installer):
     from .sms import staff_name_phone
     order = inst.order
+    if order is None:
+        complaint = inst.complaint
+        return (f'Акт на оплату: рекламация #{complaint.pk}, заказ {complaint.order_number}, '
+                f'{complaint.client_name}, монтажник {staff_name_phone(installer)[0]}')
     kp = f' (КП {order.kp_number})' if order.kp_number else ''
     if inst.complaint_id:
         return (f'Акт на оплату: рекламация #{inst.complaint_id}, заказ #{order.id}{kp}, '
@@ -631,7 +637,9 @@ def _payment_city_name(city):
 
 def payment_recipients(inst):
     """Почта из карточки города, с прежними адресами для СПб и Самары при пустом поле."""
-    city = inst.order.salon.city
+    city = inst.work_city
+    if not city:
+        return []
     city_name = _payment_city_name(city)
     address = city.accountant_email.strip()
     if address and (address.casefold() != SHARED_PAYMENT_EMAIL or city_name in SHARED_PAYMENT_CITIES):
@@ -657,10 +665,10 @@ def send_to_payment(inst, estimate, actor):
     recipients = payment_recipients(inst)
     if not recipients:
         raise PaymentEmailError('У города не указана почта бухгалтера — обратитесь к администратору.')
-    salon = inst.order.salon
-    salon_email = salon.payment_email.strip()
+    salon = inst.work_salon
+    salon_email = salon.payment_email.strip() if salon else ""
     excluded_copies = {address.casefold() for address in recipients}
-    if _payment_city_name(salon.city) not in SHARED_PAYMENT_CITIES:
+    if _payment_city_name(inst.work_city) not in SHARED_PAYMENT_CITIES:
         excluded_copies.add(SHARED_PAYMENT_EMAIL)
     copies = [salon_email] if salon_email and salon_email.casefold() not in excluded_copies else []
     acts = list(payment_acts(inst))
@@ -672,7 +680,7 @@ def send_to_payment(inst, estimate, actor):
     body = (
         f'{payment_subject(inst, actor)}\n'
         f'Статус монтажа: {inst.get_status_display()}\n'
-        f'Адрес: {inst.order.address}\n'
+        f'Адрес: {inst.work_source.address}\n'
         f'Карточка в программе: {_base_url()}{path}\n\n'
         f'Смета работ:\n{estimate}\n\n'
         f'{name}{", " + phone if phone else ""}'

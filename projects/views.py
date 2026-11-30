@@ -33,7 +33,7 @@ def _legacy_installer_payment(request, complaint=None):
     order_id = request.POST.get('source_order_id', '').strip()
     if paid and order is None and order_id.isdecimal():
         order = get_orders_queryset_for_user(request.user).filter(pk=int(order_id)).first()
-    if paid and order is None:
+    if paid and order_id and order is None:
         raise ValueError('Для оплачиваемой работы укажите доступный заказ.')
     if complaint and hasattr(complaint, 'paid_installation') and paid != complaint.installer_work_paid:
         raise ValueError('По рекламации уже оформляются работы. Оплату менять нельзя.')

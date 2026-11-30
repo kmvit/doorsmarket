@@ -542,6 +542,9 @@ class DoorType(models.TextChoices):
     DOUBLE = 'double', 'Двустворчатая'
     OPENING_FRAME = 'opening_frame', 'Обрамление проёма'
     ENTRANCE_SLOPES = 'entrance_slopes', 'Откосы на входную дверь'
+    POCKET = 'pocket', 'Пенал'
+    PARTITION = 'partition', 'Перегородка'
+    OVERLAY = 'entrance_overlay', 'Накладка на входную дверь'
     OTHER = 'other', 'Другое'
 
 

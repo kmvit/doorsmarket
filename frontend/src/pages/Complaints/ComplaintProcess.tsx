@@ -1,5 +1,4 @@
 import InstallerPaymentChoice from '../../components/complaints/InstallerPaymentChoice'
-import OrderPickerModal from '../Installations/OrderPickerModal'
 import { apiErrorText } from '../../api/installations'
 import { canManageService } from '../../types/auth'
 import { useEffect, useState } from 'react'
@@ -21,8 +20,6 @@ const ComplaintProcess = () => {
   const [isProcessing, setIsProcessing] = useState(false)
   const [assigneeComment, setAssigneeComment] = useState('')
   const [paid, setPaid] = useState<boolean | null>(null)
-  const [pickingOrder, setPickingOrder] = useState(false)
-  const [orderId, setOrderId] = useState<number>()
   const [closureReason, setClosureReason] = useState('')
 
   useEffect(() => {
@@ -94,14 +91,9 @@ const ComplaintProcess = () => {
           alert('Укажите, оплачивается ли работа монтажника.')
           return
         }
-        if (paid && !currentComplaint?.source_order && !orderId) {
-          alert('Привяжите заказ к рекламации.')
-          return
-        }
         await complaintsAPI.process(Number(id), 'installer', {
           installer_id: installerId,
           installer_work_paid: paid,
-          source_order_id: paid ? orderId : undefined,
         })
         alert(`Тип установлен: Монтажник. Назначен монтажник.`)
       } else if (type === 'manager') {
@@ -316,13 +308,6 @@ const ComplaintProcess = () => {
                     <span className="font-semibold text-blue-900">Монтажник</span>
                   </div>
                   <InstallerPaymentChoice value={paid} onChange={setPaid} />
-                  {paid && !currentComplaint.source_order && (
-                    <Button type="button" variant="outline" onClick={() => setPickingOrder(true)}>
-                      {orderId ? `Заказ №${orderId}` : 'Привязать заказ'}
-                    </Button>
-                  )}
-                  {pickingOrder && <OrderPickerModal title="Заказ для рекламации" onClose={() => setPickingOrder(false)}
-                    onPick={(chosen) => { setOrderId(chosen); setPickingOrder(false) }} />}
                   <InstallerSelect
                     installers={installers}
                     onSelect={(installerId) => handleSetType('installer', installerId)}

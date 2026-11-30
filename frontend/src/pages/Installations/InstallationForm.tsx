@@ -72,7 +72,9 @@ const InstallationForm = () => {
           })
           setPaidAnswer(inst.is_paid ? 'yes' : 'no')
           setAddress(inst.address || '')
-          setHeader({ order: inst.order, client: inst.client_name, address: inst.address, count: 0 })
+          if (inst.order !== null) {
+            setHeader({ order: inst.order, client: inst.client_name, address: inst.address, count: 0 })
+          }
         } else if (orderId) {
           const p = await installationsAPI.prefill(orderId)
           if (!active) return

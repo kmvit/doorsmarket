@@ -32,6 +32,8 @@ def can_schedule_installations(user):
 
 
 def can_unassign_installation(user, inst):
+    if inst.complaint_id:
+        return False
     if can_schedule_installations(user):
         return True
     if user.role != 'manager':

@@ -86,8 +86,8 @@ class ServiceManagerReportTest(TestCase):
         self.client.force_login(admin)
         url = reverse('admin:users_city_change', args=[self.samara.pk])
         form = self.client.get(url).context['adminform'].form
-        data = {name: form[name].value() or '' for name in form.fields}
-        data.update(measurement_rate_5='-1', measurement_km_rate='32.12')
+        data = {name: form[name].value() if form[name].value() is not None else '' for name in form.fields}
+        data.update(measurement_rate_5='-1', measurement_km_rate='32.12', measurement_weekend_rate='315.20')
         self.assertIn('measurement_rate_5', self.client.post(url, data).context['adminform'].form.errors)
         data['measurement_rate_5'] = '950.50'
         self.assertEqual(self.client.post(url, data).status_code, 302)
@@ -98,8 +98,9 @@ class ServiceManagerReportTest(TestCase):
         report = self.get()
         rows = {r['id']: r for r in self.row(report, self.petr)['measurements']}
         self.assertEqual(rows[self.m1.pk]['total'], '750.00')
-        self.assertEqual(rows[far.pk]['total'], '1030.80')
+        self.assertEqual(rows[far.pk]['total'], '1346.00')
         tariffs = {t['city_name']: t for t in report['city_tariffs']}
+        self.assertEqual(rows[far.pk]['weekend_supplement'], '315.20')
         self.assertEqual(tariffs['Самара']['distance_rate'], '32.12')
         self.assertEqual(tariffs['Казань']['openings'][0]['amount'], '750.00')
 
@@ -188,7 +189,7 @@ class ServiceManagerReportTest(TestCase):
         MeasurementOpening.objects.filter(pk=o3.pk).update(has_panels=False, panels_count=5)
         first = self.row(self.get(), self.petr)['measurements'][0]
         self.assertEqual((first['openings_count'], first['panels_count'], first['openings_total']), (3, 3, 6))
-        self.assertEqual(first['measurement_sum'], '900.00')   # 6 проёмов → ступень 6–10
+        self.assertEqual(first['measurement_sum'], '900.00')   # 6 проёмов → ступень 6–9
 
     def test_month_total_is_sum_of_measurement_totals(self):
         for n in range(4, 13):                                 # m1 → 12 проёмов: 1200 ₽
@@ -198,6 +199,45 @@ class ServiceManagerReportTest(TestCase):
         self.assertEqual(petr['measurements_sum'], '1200.00')
         self.assertEqual(petr['distance_sum'], '300.00')
         self.assertEqual(petr['total'], '1500.00')
+
+    def test_per_opening_scheme_with_mixed_types_and_weekend_export(self):
+        from io import BytesIO
+        from openpyxl import load_workbook
+
+        City.objects.filter(pk=self.kazan.pk).update(
+            measurement_pay_scheme='per_opening', measurement_base_rate=500, measurement_opening_rate=100,
+            measurement_pocket_rate=150, measurement_partition_rate=200, measurement_overlay_rate=300,
+        )
+        saturday = self.measurement(self.petr, aware(2026, 10, 3))
+        for i, kind in enumerate(('interior', 'pocket', 'partition', 'entrance_overlay'), 1):
+            MeasurementOpening.objects.create(
+                measurement=saturday, opening_number=i, door_type=kind,
+                has_panels=i == 2, panels_count=2 if i == 2 else 0,
+            )
+        sunday = self.measurement(self.petr, aware(2026, 10, 4))
+        Measurement.objects.filter(pk=sunday.pk).update(paid_on_site=True)
+        report = self.get(date_from='2026-10-02', date_to='2026-10-04')
+        friday, sat, sun = self.row(report, self.petr)['measurements']
+        self.assertEqual((friday['measurement_sum'], friday['weekend_supplement']), ('500.00', '0.00'))
+        self.assertEqual((sat['measurement_sum'], sat['weekend_supplement']), ('1700.00', '250.00'))
+        self.assertEqual((sun['measurement_sum'], sun['weekend_supplement']), ('0.00', '0.00'))
+        self.assertEqual(report['totals']['total'], '2200.00')
+        response = self.client.get(URL, {'export': 'xlsx', 'date_from': '2026-10-03', 'date_to': '2026-10-03'})
+        sheet = load_workbook(BytesIO(response.content))['Пётр Петров']
+        self.assertEqual((sheet['I3'].value, sheet['K3'].value, sheet['K4'].value), (1700, 1700, 1700))
+
+    def test_weekend_supplement_per_measurement_by_local_completion_date(self):
+        from datetime import timezone as datetime_timezone
+        with timezone.override('Europe/Moscow'):
+            # В UTC ещё пятница, в часовом поясе отчёта уже суббота.
+            done = datetime(2026, 10, 2, 21, 15, tzinfo=datetime_timezone.utc)
+            self.measurement(self.petr, done, openings=1)
+            self.measurement(self.petr, done, openings=1)
+            report = self.get(date_from='2026-10-03', date_to='2026-10-03')
+            self.assertEqual(report['totals']['total'], '2000.00')
+            City.objects.filter(pk=self.kazan.pk).update(measurement_weekend_rate=0)
+            report = self.get(date_from='2026-10-03', date_to='2026-10-03')
+            self.assertEqual(report['totals']['total'], '1500.00')
 
     def test_excel_export(self):
         from io import BytesIO
@@ -222,8 +262,8 @@ class TariffTest(SimpleTestCase):
 
     def test_tariff_steps(self):
         from orders.service_manager_report import measurement_sum
-        cases = {0: 0, 1: 750, 5: 750, 6: 900, 10: 900, 11: 1200, 15: 1200, 16: 1800, 20: 1800,
-                 21: 2400, 30: 2400, 31: 3600, 40: 3600, 41: 4800, 60: 4800}
+        cases = {0: 0, 1: 750, 5: 750, 6: 900, 9: 900, 10: 1200, 14: 1200, 15: 1800, 19: 1800,
+                 20: 2400, 29: 2400, 30: 3600, 40: 3600, 41: 4800, 60: 4800}
         for openings, amount in cases.items():
             self.assertEqual(measurement_sum(openings), (Decimal(amount), False), openings)
 

@@ -147,7 +147,7 @@ class InstallationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
         }
         qs = installations_for_user(request.user, include_complaint_work=self.action in complaint_actions)
         if self.action in ('assign', 'unassign', 'repeat', 'mark_irrelevant'):
-            return qs.select_for_update(of=('self', 'order'))
+            return qs.filter(order__isnull=False).select_for_update(of=('self', 'order'))
         if self.action != 'list':
             return qs
         params = request.query_params
@@ -578,7 +578,7 @@ class InstallationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
         inst = self.get_object()
         if inst.is_closed:
             return _bad('Монтаж закрыт.')
-        if not (inst.contact_phone or inst.order.contact_phone):
+        if not (inst.contact_phone or inst.work_source.contact_phone):
             return _bad('У контактного лица нет телефона.')
         if not sms.send(inst, sms.call_failed(request.user), actor=request.user, purpose='call_failed'):
             return _bad('Не удалось отправить СМС.')
@@ -606,7 +606,7 @@ class InstallationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
             return error
         if inst.status != InstallationStatus.PLANNED:
             return _bad('Монтаж не запланирован.')
-        if not (inst.contact_phone or inst.order.contact_phone):
+        if not (inst.contact_phone or inst.work_source.contact_phone):
             return _bad('У контактного лица нет телефона.')
         if not services.installer_call_failed(inst, request.user):
             return _bad('Не удалось отправить уведомление.')
@@ -672,9 +672,12 @@ class InstallationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
             complaint = Complaint.objects.select_for_update().get(pk=visible.complaint_id)
             if error := complaint.completion_error():
                 return _bad(error)
-        inst = Installation.objects.select_for_update(of=('self', 'order')).select_related(
-            'order', 'order__manager',
-        ).get(pk=visible.pk)
+        locked = Installation.objects.select_related('order', 'order__manager')
+        if complaint:
+            locked = locked.select_for_update(of=('self',))
+        else:
+            locked = locked.filter(order__isnull=False).select_for_update(of=('self', 'order'))
+        inst = locked.get(pk=visible.pk)
         if complaint:
             inst.complaint = complaint
         if (error := self._installer_or_sm(request, inst)):
@@ -709,7 +712,7 @@ class InstallationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
             return _bad('Монтаж не в работе.')
         if not services.has_unsigned_act(inst):
             return _bad('Сначала приложите акт без подписи клиента.')
-        if not (inst.contact_phone or inst.order.contact_phone):
+        if not (inst.contact_phone or inst.work_source.contact_phone):
             return _bad('У контактного лица нет телефона.')
         services.send_act_to_client(inst, request.user)
         return Response(self._detail(inst))
@@ -827,7 +830,7 @@ class InstallationFileViewSet(mixins.CreateModelMixin, mixins.DestroyModelMixin,
             return Response({'detail': 'Монтаж закрыт — файлы не меняются.'}, status=status.HTTP_400_BAD_REQUEST)
         # Последний файл обязательного вида не удаляем — пакет должен остаться полным
         if (
-            f.kind in services.required_file_kinds(inst.order)
+            inst.order_id and f.kind in services.required_file_kinds(inst.order)
             and not inst.files.filter(kind=f.kind).exclude(pk=f.pk).exists()
         ):
             return Response(
@@ -835,7 +838,7 @@ class InstallationFileViewSet(mixins.CreateModelMixin, mixins.DestroyModelMixin,
                 status=status.HTTP_400_BAD_REQUEST,
             )
         description = f'{f.get_kind_display()}: {f.name}'
-        if f.kind == InstallationFileKind.RESULT:
+        if inst.order_id and f.kind == InstallationFileKind.RESULT:
             inst.order.attachments.filter(
                 file=f.file.name, name=services.order_attachment_name(inst, f), order_item__isnull=True,
             ).delete()
@@ -884,8 +887,8 @@ class PublicInstallationActView(viewsets.ViewSet):
                     'file_url': f.file.url}
         return {
             'id': inst.id,
-            'kp_number': inst.order.kp_number,
-            'address': inst.order.address,
+            'kp_number': inst.work_number,
+            'address': inst.work_source.address,
             'status': inst.status,
             'status_display': inst.get_status_display(),
             # Подписывать можно, пока монтаж ждёт подписи

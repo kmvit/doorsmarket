@@ -3,12 +3,17 @@ from django.db import models
 from django.contrib.auth.models import AbstractUser
 
 
-OPENING_LIMITS = (5, 10, 15, 20, 30, 40, 60)
+OPENING_LIMITS = (5, 9, 14, 19, 29, 40, 60)
 
 
 def payroll_rate(label, default):
     return models.DecimalField(label, max_digits=10, decimal_places=2, default=default,
                                validators=[MinValueValidator(0)])
+
+
+class MeasurementPayScheme(models.TextChoices):
+    TIERS = 'tiers', 'По диапазонам количества проёмов'
+    PER_OPENING = 'per_opening', 'За замер и каждый проём'
 
 
 class City(models.Model):
@@ -28,12 +33,23 @@ class City(models.Model):
         help_text='Сюда монтажник отправляет акт выполненных работ на оплату.',
     )
 
+    measurement_pay_scheme = models.CharField(
+        'Схема расчёта зарплаты за замеры', max_length=16, choices=MeasurementPayScheme.choices,
+        default=MeasurementPayScheme.TIERS,
+    )
+    measurement_base_rate = payroll_rate('За замер, ₽', 0)
+    measurement_opening_rate = payroll_rate('За обычный проём, ₽', 0)
+    measurement_pocket_rate = payroll_rate('За проём с пеналом, ₽', 0)
+    measurement_partition_rate = payroll_rate('За проём с перегородкой, ₽', 0)
+    measurement_overlay_rate = payroll_rate('За проём с накладкой на входную дверь, ₽', 0)
+    measurement_weekend_rate = payroll_rate('Доплата за замер в субботу или воскресенье, ₽', 250)
+
     measurement_rate_5 = payroll_rate('1–5 проёмов, ₽', 750)
-    measurement_rate_10 = payroll_rate('6–10 проёмов, ₽', 900)
-    measurement_rate_15 = payroll_rate('11–15 проёмов, ₽', 1200)
-    measurement_rate_20 = payroll_rate('16–20 проёмов, ₽', 1800)
-    measurement_rate_30 = payroll_rate('21–30 проёмов, ₽', 2400)
-    measurement_rate_40 = payroll_rate('31–40 проёмов, ₽', 3600)
+    measurement_rate_9 = payroll_rate('6–9 проёмов, ₽', 900)
+    measurement_rate_14 = payroll_rate('10–14 проёмов, ₽', 1200)
+    measurement_rate_19 = payroll_rate('15–19 проёмов, ₽', 1800)
+    measurement_rate_29 = payroll_rate('20–29 проёмов, ₽', 2400)
+    measurement_rate_40 = payroll_rate('30–40 проёмов, ₽', 3600)
     measurement_rate_60 = payroll_rate('41–60 проёмов, ₽', 4800)
     measurement_km_rate = payroll_rate('Удалённость, ₽/км', 30)
 

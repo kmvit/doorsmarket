@@ -108,6 +108,16 @@ class OpeningPanelsTest(MeasurementTestBase):
     def patch(self, **data):
         return self.client.patch(f'/api/v1/measurement-openings/{self.opening.id}/', data, format='json')
 
+    def test_new_door_types_saved_on_measurement(self):
+        for value, label in [('pocket', 'Пенал'), ('partition', 'Перегородка'),
+                             ('entrance_overlay', 'Накладка на входную дверь')]:
+            response = self.client.patch(f'/api/v1/measurement-openings/{self.opening.pk}/',
+                                         {'door_type': value}, format='json')
+            self.assertEqual(response.status_code, 200, response.data)
+            self.assertEqual(response.data['door_type_display'], label)
+            self.opening.refresh_from_db()
+            self.assertEqual(self.opening.door_type, value)
+
     def test_panels_with_count(self):
         response = self.patch(has_panels=True, panels_count=3)
         self.assertEqual(response.status_code, 200, response.data)
@@ -216,7 +226,7 @@ class FrameAndSlopesTypeTest(SimpleTestCase):
         # Контроль: у межкомнатной с тем же проёмом рекомендации есть
         self.assertEqual(calculate_door_recommendation(2100, 900, 'interior'), (2030, 800))
         self.assertTrue(build_recommendation_text(2100, 900, 2000, 800, 'interior'))
-        for door_type in ('opening_frame', 'entrance_slopes'):
+        for door_type in ('opening_frame', 'entrance_slopes', 'pocket', 'partition', 'entrance_overlay'):
             self.assertEqual(calculate_door_recommendation(2100, 900, door_type), (None, None))
             self.assertEqual(build_recommendation_text(2100, 900, 2000, 800, door_type), '')
 

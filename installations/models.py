@@ -93,7 +93,7 @@ class Installation(models.Model):
     """
     order = models.ForeignKey(
         'orders.Order', on_delete=models.CASCADE, related_name='installations',
-        verbose_name='Заказ',
+        verbose_name='Заказ', null=True, blank=True,
     )
     complaint = models.OneToOneField(
         'projects.Complaint', related_name='paid_installation', null=True, blank=True, on_delete=models.CASCADE,
@@ -147,12 +147,37 @@ class Installation(models.Model):
     )
 
     class Meta:
+        constraints = [models.CheckConstraint(
+            condition=models.Q(order__isnull=False) | models.Q(complaint__isnull=False),
+            name='installation_has_order_or_complaint',
+        )]
         verbose_name = 'Монтаж'
         verbose_name_plural = 'Монтажи'
         ordering = ['-created_at']
 
     def __str__(self):
+        if self.complaint_id:
+            return f'Монтаж #{self.id} по рекламации #{self.complaint_id}'
         return f'Монтаж #{self.id} по заказу #{self.order_id}'
+
+    @property
+    def work_source(self):
+        return self.order if self.order_id else self.complaint
+
+    @property
+    def work_salon(self):
+        return self.order.salon if self.order_id else self.complaint.manager.salon
+
+    @property
+    def work_city(self):
+        salon = self.work_salon
+        if salon:
+            return salon.city
+        return self.complaint.manager.city or self.complaint.initiator.city
+
+    @property
+    def work_number(self):
+        return self.order.kp_number if self.order_id else self.complaint.order_number
 
     @property
     def is_closed(self):

@@ -21,11 +21,9 @@ from orders.models import Order
 User = get_user_model()
 
 
-def validate_installer_payment(paid, order):
+def validate_installer_payment(paid):
     if paid is None:
         raise serializers.ValidationError({'detail': 'Укажите, оплачивается ли работа монтажника.'})
-    if paid and not order:
-        raise serializers.ValidationError({'detail': 'Для оплачиваемой работы привяжите заказ к рекламации.'})
     return paid
 
 
@@ -343,10 +341,7 @@ class ComplaintDetailSerializer(ComplaintScheduleSerializer):
                 and attrs['installer_assigned'].pk != getattr(instance, 'installer_assigned_id', None)):
             validate_installer_payment(
                 attrs.get('installer_work_paid', getattr(instance, 'installer_work_paid', None)),
-                attrs.get('source_order', getattr(instance, 'source_order', None)),
             )
-        if attrs.get('installer_work_paid', getattr(instance, 'installer_work_paid', False)):
-            validate_installer_payment(True, attrs.get('source_order', getattr(instance, 'source_order', None)))
         if instance and (instance.installer_work_paid or attrs.get('installer_work_paid')) and attrs.get('status') in (
             ComplaintStatus.UNDER_SM_REVIEW, ComplaintStatus.COMPLETED,
         ) and attrs['status'] != instance.status:
@@ -558,8 +553,8 @@ class ComplaintCreateSerializer(serializers.ModelSerializer):
                 and not in_manager_salon(actor, attrs.get('manager'), source_order)):
             raise serializers.ValidationError({'source_order_id': 'Выберите заказ своего салона.'})
         if attrs.get('complaint_type') == ComplaintType.INSTALLER or attrs.get('installer_assigned'):
-            validate_installer_payment(attrs.get('installer_work_paid'), source_order)
-            if attrs.get('installer_work_paid'):
+            validate_installer_payment(attrs.get('installer_work_paid'))
+            if attrs.get('installer_work_paid') and source_order:
                 from orders.api_views import get_orders_queryset_for_user
                 if not actor or not get_orders_queryset_for_user(actor).filter(pk=source_order.pk).exists():
                     raise serializers.ValidationError({'detail': 'У вас нет доступа к этому заказу.'})

@@ -113,11 +113,11 @@ class InstallerAssignmentSerializer(serializers.Serializer):
 
 class InstallationListSerializer(serializers.ModelSerializer):
     status_display = serializers.CharField(source='get_status_display', read_only=True)
-    client_name = serializers.CharField(source='order.client_name', read_only=True)
-    address = serializers.CharField(source='order.address', read_only=True)
-    kp_number = serializers.CharField(source='order.kp_number', read_only=True)
-    salon_name = serializers.CharField(source='order.salon.name', read_only=True)
-    city_name = serializers.CharField(source='order.salon.city.name', read_only=True)
+    client_name = serializers.CharField(source='work_source.client_name', read_only=True)
+    address = serializers.CharField(source='work_source.address', read_only=True)
+    kp_number = serializers.CharField(source='work_number', read_only=True)
+    salon_name = serializers.CharField(source='work_salon.name', read_only=True, default='')
+    city_name = serializers.CharField(source='work_city.name', read_only=True, default='')
     manager_name = serializers.SerializerMethodField()
     files = InstallationFileSerializer(many=True, read_only=True)
     order_documents = serializers.SerializerMethodField()
@@ -142,10 +142,10 @@ class InstallationListSerializer(serializers.ModelSerializer):
         return rating.overall if rating else None
 
     def get_manager_name(self, obj):
-        return _user_name(obj.order.manager)
+        return _user_name(obj.work_source.manager)
 
     def get_order_documents(self, obj):
-        return order_documents(obj.order)
+        return order_documents(obj.order) if obj.order_id else []
 
     def get_current_visit(self, obj):
         visit = obj.current_visit
@@ -172,7 +172,7 @@ class InstallationEventSerializer(serializers.ModelSerializer):
 
 class InstallationDetailSerializer(InstallationListSerializer):
     created_by_name = serializers.SerializerMethodField()
-    order_status_display = serializers.CharField(source='order.get_status_display', read_only=True)
+    order_status_display = serializers.CharField(source='order.get_status_display', read_only=True, default='')
     measurement_blank_required = serializers.SerializerMethodField()
     order_manager_id = serializers.SerializerMethodField()
     can_unassign = serializers.SerializerMethodField()
@@ -244,14 +244,14 @@ class InstallationDetailSerializer(InstallationListSerializer):
         return obj.status == 'planned' and can_unassign_installation(self.context['request'].user, obj)
 
     def get_order_manager_id(self, obj):
-        return obj.order.manager_id
+        return obj.work_source.manager_id
 
     def get_created_by_name(self, obj):
         return _user_name(obj.created_by)
 
     def get_measurement_blank_required(self, obj):
         from .services import measurement_blank_required
-        return measurement_blank_required(obj.order)
+        return bool(obj.order_id and measurement_blank_required(obj.order))
 
 
 # Поля, которые правят после оформления (статус меняется отдельными действиями)

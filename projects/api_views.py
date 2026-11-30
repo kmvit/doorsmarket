@@ -705,7 +705,7 @@ class ComplaintViewSet(viewsets.ModelViewSet):
             complaint.source_order = order
         raw = self.request.data.get('installer_work_paid', complaint.installer_work_paid)
         paid = serializers.BooleanField(allow_null=True).run_validation(raw)
-        validate_installer_payment(paid, complaint.source_order)
+        validate_installer_payment(paid)
         if hasattr(complaint, 'paid_installation') and paid != complaint.installer_work_paid:
             raise serializers.ValidationError({'detail': 'По рекламации уже оформляются работы. Оплату менять нельзя.'})
         return paid

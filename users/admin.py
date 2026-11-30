@@ -12,9 +12,17 @@ class CityAdmin(admin.ModelAdmin):
     fieldsets = (
         (None, {'fields': ('name', 'warehouse_notification_email', 'accountant_email')}),
         ('Расценки сервис-менеджера', {
-            'description': 'В количество проёмов входят панели. При количестве свыше 60 применяется последняя ставка. '
-                           'Изменения пересчитывают отчёты этого города за все периоды.',
-            'fields': [f'measurement_rate_{limit}' for limit in OPENING_LIMITS] + ['measurement_km_rate'],
+            'description': 'Изменения пересчитывают отчёты этого города за все периоды.',
+            'fields': ('measurement_pay_scheme', 'measurement_weekend_rate', 'measurement_km_rate'),
+        }),
+        ('По диапазонам количества проёмов', {
+            'description': 'В количество проёмов входят панели. При количестве свыше 60 применяется последняя ставка.',
+            'fields': [f'measurement_rate_{limit}' for limit in OPENING_LIMITS],
+        }),
+        ('За замер и каждый проём', {
+            'description': 'За каждый проём применяется одна ставка по типу двери. Панели учитываются по ставке обычного проёма.',
+            'fields': ('measurement_base_rate', 'measurement_opening_rate', 'measurement_pocket_rate',
+                       'measurement_partition_rate', 'measurement_overlay_rate'),
         }),
     )
 

@@ -179,7 +179,7 @@ export interface InstallationFolderCount {
 
 export interface Installation {
   id: number
-  order: number
+  order: number | null
   status: InstallationStatus
   status_display: string
   is_paid: boolean

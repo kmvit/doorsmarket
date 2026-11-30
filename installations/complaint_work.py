@@ -24,8 +24,8 @@ def current_assignment(inst, complaint):
 
 def prepare_work(complaint, actor):
     """Открывает форму работ. Вызывается под блокировкой рекламации."""
-    if not complaint.installer_work_paid or not complaint.source_order_id:
-        raise ValidationError({'detail': 'Для оформления оплачиваемых работ нужен связанный заказ.'})
+    if not complaint.installer_work_paid:
+        raise ValidationError({'detail': 'Работа по рекламации не отмечена как оплачиваемая.'})
     inst = Installation.objects.select_for_update().filter(complaint=complaint).first()
     if inst and complaint.status in REVIEW_STATUSES:
         return inst

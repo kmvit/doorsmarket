@@ -71,7 +71,7 @@ const MonthCalendar = ({ month, onMonthChange, renderDay, dayClassName, onDayCli
               key={day}
               onClick={onDayClick ? () => onDayClick(day) : undefined}
               className={`${extra.includes('bg-') ? '' : 'bg-white'} ${compact ? 'min-h-[2.25rem] p-1' : 'min-h-[6rem] p-1'} ${
-                onDayClick ? 'cursor-pointer hover:bg-primary-50' : ''
+                onDayClick ? 'cursor-pointer [@media(hover:hover)_and_(pointer:fine)]:hover:brightness-95' : ''
               } ${outside ? 'opacity-40' : ''} ${extra}`}
             >
               <div className={`text-xs ${compact ? 'text-center' : ''} ${

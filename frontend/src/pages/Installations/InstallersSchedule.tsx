@@ -8,7 +8,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { useAuthStore } from '../../store/authStore'
 import { apiErrorText, installationsAPI } from '../../api/installations'
 import {
-  ComplaintInstallationRow, Installation, Installer, ScheduleVisit, INSTALLATION_STATUS_COLOR, canEditSchedule, formatPeriod, isoDate, pickPeriodDay,
+  ComplaintInstallationRow, Installation, Installer, ScheduleVisit, INSTALLATION_STATUS_COLOR, canEditSchedule, formatPeriod, isoDate,
 } from '../../types/installations'
 import MonthCalendar, { monthGridRange, monthStart } from '../../components/installations/MonthCalendar'
 import AssignModal from '../../components/installations/AssignModal'
@@ -165,10 +165,13 @@ const InstallersSchedule = () => {
   }
 
   const pickDay = (day: string) => {
-    setRange((previous) => {
-      const period = pickPeriodDay(day, previous ? { date_from: previous.from, date_to: previous.to } : undefined)
-      return { from: period.date_from, to: period.date_to }
-    })
+    if (!range || range.from !== range.to) {
+      setRange({ from: day, to: day })
+    } else if (day === range.from) {
+      resetSelection()
+    } else {
+      setRange(day < range.from ? { from: day, to: range.from } : { from: range.from, to: day })
+    }
   }
 
   const visitsOn = (day: string) => visits.filter((v) => v.date_from <= day && v.date_to >= day)
@@ -255,7 +258,7 @@ const InstallersSchedule = () => {
                   month={month}
                   onMonthChange={changeMonth}
                   onDayClick={!overview && (editable || self) ? pickDay : undefined}
-                  dayClassName={(day) => (range && day >= range.from && day <= range.to ? 'bg-primary-50 ring-1 ring-inset ring-primary-400' : '')}
+                  dayClassName={(day) => (range && day >= range.from && day <= range.to ? 'bg-primary-50 border border-primary-400' : 'border border-transparent')}
                   renderDay={(day) => {
                     const entries = visitsOn(day)
                     if (overview) return <BusyInstallers visits={entries} installers={installers} onSelect={selectInstaller} />

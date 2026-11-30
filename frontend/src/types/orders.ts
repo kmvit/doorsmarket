@@ -83,7 +83,7 @@ export const ORDER_STATUS_HINT: Partial<Record<OrderStatus, string>> = {
   shipped: 'Поставьте в график монтажа',
 }
 
-export type DoorType = 'entrance' | 'interior' | 'sliding' | 'double' | 'opening_frame' | 'entrance_slopes' | 'other' | ''
+export type DoorType = 'entrance' | 'interior' | 'sliding' | 'double' | 'opening_frame' | 'entrance_slopes' | 'pocket' | 'partition' | 'entrance_overlay' | 'other' | ''
 export type OpeningType = 'A' | 'B' | 'B_INVERSO' | 'C' | 'D' | 'D_INVERSO' | 'A_C' | 'B_D' | 'B_D_INVERSO' | 'right' | 'left' | ''
 export type AddonKind = 'box' | 'platband' | 'extension' | 'hinges' | 'handle' | 'mechanism' | 'glass' | 'extra' | 'service'
 
@@ -94,12 +94,15 @@ export const DOOR_TYPE_DISPLAY: Record<string, string> = {
   double: 'Двустворчатая',
   opening_frame: 'Обрамление проёма',
   entrance_slopes: 'Откосы на входную дверь',
+  pocket: 'Пенал',
+  partition: 'Перегородка',
+  entrance_overlay: 'Накладка на входную дверь',
   other: 'Другое',
 }
 
 // Типы дверей без авторасчёта рекомендаций — СМ заполняет их вручную,
 // и поля не обязательны
-export const NO_AUTO_RECOMMENDATION_DOOR_TYPES: DoorType[] = ['sliding', 'opening_frame', 'entrance_slopes', 'other']
+export const NO_AUTO_RECOMMENDATION_DOOR_TYPES: DoorType[] = ['sliding', 'opening_frame', 'entrance_slopes', 'pocket', 'partition', 'entrance_overlay', 'other']
 // Двустворчатая: ширина задаётся суммой ширин двух полотен («800 + 800»)
 export const DOUBLE_DOOR_TYPE: DoorType = 'double'
 

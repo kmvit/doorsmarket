@@ -160,8 +160,6 @@ class ComplaintInstallationsTest(ScheduleTestBase):
         data = {'complaint_type': 'installer', 'installer_id': self.inst1.pk}
         missing = sm.post(base + 'process/', data, format='json')
         self.assertEqual(missing.status_code, 400, missing.data)
-        no_order = sm.post(base + 'process/', data | {'installer_work_paid': True}, format='json')
-        self.assertEqual(no_order.status_code, 400, no_order.data)
         self.new.refresh_from_db()
         self.assertIsNone(self.new.installer_assigned_id)
         response = sm.post(base + 'process/', data | {'installer_work_paid': False}, format='json')
@@ -175,6 +173,43 @@ class ComplaintInstallationsTest(ScheduleTestBase):
         self.assertFalse(Installation.objects.filter(complaint=self.new).exists())
         self.new.refresh_from_db()
         self.assertEqual(self.new.status, ComplaintStatus.UNDER_SM_REVIEW)
+
+    @override_settings(EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend')
+    @patch('projects.models.send_sms_notification', return_value=False)
+    @patch('users.push_utils.send_push_notification', return_value=False)
+    def test_route_and_pay_existing_complaint_without_order(self, *_):
+        self.enterContext(override_settings(MEDIA_ROOT=self.enterContext(TemporaryDirectory())))
+        self.city.accountant_email = 'accounting@example.test'
+        self.city.save()
+        base = f'/api/v1/complaints/{self.new.pk}/'
+        response = self.client_for(self.sm).post(base + 'process/', {
+            'complaint_type': 'installer', 'installer_id': self.inst1.pk, 'installer_work_paid': True,
+        }, format='json')
+        self.assertEqual(response.status_code, 200, response.data)
+        self.new.refresh_from_db()
+        self.assertTrue(self.new.installer_work_paid)
+        self.assertIsNone(self.new.source_order_id)
+        self.assertEqual(self.new.installer_assigned, self.inst1)
+        Complaint.objects.filter(pk=self.new.pk).update(
+            planned_installation_date=timezone.now() - timedelta(hours=1),
+            status=ComplaintStatus.INSTALLATION_PLANNED,
+        )
+        installer = self.client_for(self.inst1)
+        work = installer.post(base + 'paid_work/')
+        self.assertEqual(work.status_code, 200, work.data)
+        self.assertIsNone(work.data['order'])
+        self.assertEqual(work.data['address'], self.new.address)
+        url = f"/api/v1/installations/{work.data['id']}/"
+        visit = {'visit_id': work.data['current_visit']['id']}
+        uploaded = installer.post('/api/v1/installation-files/', {
+            'installation': work.data['id'], 'kind': 'act', 'file': photo('act.jpg'), **visit,
+        }, format='multipart')
+        self.assertEqual(uploaded.status_code, 201, uploaded.data)
+        self.assertEqual(installer.post(url + 'complete/', visit).status_code, 200)
+        payment = installer.post(url + 'send_to_payment/', {'estimate': '1000 ₽'})
+        self.assertEqual(payment.status_code, 200, payment.data)
+        self.assertEqual(mail.outbox[-1].to, ['accounting@example.test'])
+        self.assertIn(self.new.order_number, mail.outbox[-1].subject)
 
     @override_settings(EMAIL_BACKEND='django.core.mail.backends.locmem.EmailBackend')
     @patch('projects.models.send_sms_notification', return_value=False)

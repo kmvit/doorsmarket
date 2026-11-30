@@ -69,7 +69,7 @@ def send(installation, message, *, actor=None, purpose=''):
     """
     from maxbot.sending import send_client_message
 
-    phone = installation.contact_phone or installation.order.contact_phone
+    phone = installation.contact_phone or installation.work_source.contact_phone
     enabled = settings.INSTALLATIONS_SMS_ENABLED
     if enabled is None:
         enabled = purpose in DEFAULT_SMS_PURPOSES
@@ -84,6 +84,7 @@ def send(installation, message, *, actor=None, purpose=''):
     note = ' (СМС по монтажу отключены — не отправлено)' if not enabled else (
         '' if channel else ' (не удалось отправить)')
     installation.log(EventKind.SMS_SENT, actor=actor, description=message[:480] + note, meta=meta)
-    installation.order.log_activity(ActivityKind.SMS_SENT, actor=actor, description=message[:500],
-                                    meta={**meta, 'installation_id': installation.id})
+    if installation.order_id:
+        installation.order.log_activity(ActivityKind.SMS_SENT, actor=actor, description=message[:500],
+                                        meta={**meta, 'installation_id': installation.id})
     return channel is not None or not enabled

@@ -12,9 +12,7 @@ const formatKm = (km: string | number) => `${Number(km).toLocaleString('ru-RU', 
 
 /**
  * Отчёт по замерам для расчёта зарплаты сервис-менеджеров — по образцу
- * «Отчет по замерам.xlsx». Тарифы считает сервер: сумма по замеру — по шкале
- * от количества проёмов (проёмы + панели), удалённость — км × ставку города, если не
- * оплачена на месте. Итого по замеру = сумма + удалённость.
+ * «Отчет по замерам.xlsx». Суммы и расценки города приходят из отчёта сервера.
  */
 const ServiceManagerReport = () => {
   const { user } = useAuthStore()
@@ -157,14 +155,19 @@ const ServiceManagerReport = () => {
           <details className="text-xs text-gray-500">
             <summary className="cursor-pointer select-none">Как считается</summary>
             <div className="mt-2 space-y-1">
-              <div>Ставка за замер зависит от города салона и количества проёмов с учётом панелей.</div>
+              <div>Расценки определяются городом салона.</div>
               {report.city_tariffs.map((tariff) => (
                 <div key={tariff.city_id}>
                   <strong>{tariff.city_name}</strong>
-                  <div>{tariff.openings.map((t, i) => {
+                  {tariff.scheme === 'per_opening' ? (
+                    <div>За замер — {formatRub(tariff.base_rate)}. За обычный проём — {formatRub(tariff.opening_rate)},
+                      за пенал — {formatRub(tariff.pocket_rate)}, за перегородку — {formatRub(tariff.partition_rate)},
+                      за накладку на входную дверь — {formatRub(tariff.overlay_rate)}. Каждая панель учитывается по ставке обычного проёма.</div>
+                  ) : <div>Проёмы с учётом панелей: {tariff.openings.map((t, i) => {
                     const from = i === 0 ? 1 : tariff.openings[i - 1].up_to + 1
                     return `${from}–${t.up_to} — ${formatRub(t.amount)}`
-                  }).join(', ')}</div>
+                  }).join(', ')}</div>}
+                  <div>Доплата за каждый замер в субботу или воскресенье — {formatRub(tariff.weekend_rate)}.</div>
                   <div>Удалённость — {formatRub(tariff.distance_rate)} за км, если не оплачена на месте.</div>
                 </div>
               ))}
@@ -289,6 +292,9 @@ const ServiceManagerReport = () => {
                                       </td>
                                       <td className="px-3 py-2 text-right whitespace-nowrap">
                                         <div className="text-gray-900">{formatRub(m.measurement_sum)}</div>
+                                        {Number(m.weekend_supplement) > 0 && (
+                                          <div className="text-xs text-gray-500">В том числе за выходной {formatRub(m.weekend_supplement)}</div>
+                                        )}
                                         {m.tariff_exceeded && (
                                           <div className="text-xs text-amber-600">больше 60 проёмов — проверьте</div>
                                         )}
