@@ -1,9 +1,13 @@
 import { Link } from 'react-router-dom'
 import { useAuthStore } from '../../store/authStore'
 
-// roles — кому отчёт виден. Админ видит все, руководитель — по своему городу,
-// менеджер — дизайнеров своего салона, сервис-менеджер — только свою зарплату
 const REPORTS = [
+  {
+    to: '/orders/reports/management',
+    title: 'Наработки, замеры и дизайнеры',
+    text: 'Помесячная сводка по городам, салонам и менеджерам со сравнением периодов',
+    roles: ['admin', 'leader', 'group_leader', 'manager'],
+  },
   {
     to: '/orders/reports/designers',
     title: 'Дизайнеры',
@@ -29,7 +33,6 @@ const REPORTS = [
 ]
 
 
-/** Отчёты: руководителю и админу — оба, менеджеру — дизайнеры, сервис-менеджеру — его зарплата. */
 const ReportsIndex = () => {
   const { user } = useAuthStore()
   const isSM = user?.role === 'service_manager'

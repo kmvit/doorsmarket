@@ -2,6 +2,7 @@ from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 from . import api_views
 from .designer_report import DesignerReportView
+from .management_report import ManagementReportView
 from .service_manager_report import ServiceManagerReportView
 
 router = DefaultRouter()
@@ -22,6 +23,7 @@ router.register('pretty-offer-attachments', api_views.PrettyOfferAttachmentViewS
 router.register('offer-text-presets', api_views.OfferTextPresetViewSet, basename='offer-text-preset')
 
 urlpatterns = [
+    path('reports/management/', ManagementReportView.as_view(), name='management-report'),
     path('reports/designers/', DesignerReportView.as_view(), name='designer-report'),
     path('reports/service-managers/', ServiceManagerReportView.as_view(), name='service-manager-report'),
     # Публичный PDF-бланк замера по токену (без авторизации, для клиента по ссылке).

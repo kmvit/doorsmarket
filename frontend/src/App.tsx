@@ -36,6 +36,7 @@ import DesignerReport from './pages/Reports/DesignerReport'
 import DesignerReportDetail from './pages/Reports/DesignerReportDetail'
 import ServiceManagerReport from './pages/Reports/ServiceManagerReport'
 import ReportsIndex from './pages/Reports/ReportsIndex'
+import ManagementReport from './pages/Reports/ManagementReport'
 import DesignersPage from './pages/Orders/DesignersPage'
 import MeasurementList from './pages/Measurements/MeasurementList'
 import MeasurementForm from './pages/Measurements/MeasurementForm'
@@ -364,6 +365,16 @@ function App() {
                   <ProtectedRoute>
                     <Layout>
                       <ReportsIndex />
+                    </Layout>
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/orders/reports/management"
+                element={
+                  <ProtectedRoute>
+                    <Layout>
+                      <ManagementReport />
                     </Layout>
                   </ProtectedRoute>
                 }

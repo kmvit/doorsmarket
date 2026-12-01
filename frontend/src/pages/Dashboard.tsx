@@ -352,8 +352,7 @@ const Dashboard = () => {
           </div>
         )}
 
-        {/* Отчёты (руководителю и админу — все, менеджеру — дизайнеры, СМ — его зарплата)
-            и справочник дизайнеров (менеджеру, руководителю, админу) */}
+        {/* Отчёты и справочник дизайнеров */}
         {(isLeader || isSM || isManager || user?.role === 'admin') && (
           <div className="mb-8 grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Link
@@ -361,11 +360,10 @@ const Dashboard = () => {
               className="flex items-center justify-between gap-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm hover:shadow-md transition-all"
             >
               <div>
-                <div className="text-lg font-semibold text-gray-900">{isSM ? 'Моя зарплата' : isManager ? 'Отчёт по дизайнерам' : 'Отчёты'}</div>
+                <div className="text-lg font-semibold text-gray-900">{isSM ? 'Моя зарплата' : 'Отчёты'}</div>
                 <div className="text-sm text-gray-500">
                   {isSM ? 'Мои замеры и расчёт за месяц'
-                    : isManager ? 'Заказы через дизайнеров вашего салона, бонусы'
-                      : 'Дизайнеры, отчёт по замерам (ЗП сервис-менеджеров)'}
+                    : 'Наработки, замеры, дизайнеры и оценки клиентов'}
                 </div>
               </div>
               <svg className="h-6 w-6 text-primary-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
