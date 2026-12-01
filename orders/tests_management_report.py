@@ -188,3 +188,45 @@ class ManagementReportTests(TestCase):
         self.client.force_authenticate(self.other_manager)
         for metric in ('new_count', 'new_designers_count'):
             self.assertEqual(self.report(detail=metric, **filters)['count'], 0)
+
+    def test_cancelled_share_uses_creation_month_and_one_cutoff_per_report_period(self):
+        def cancelled_later(created, cancelled):
+            order = self.order(self.manager, created, OrderStatus.CANCELLED, '100')
+            event = order.log_activity(
+                ActivityKind.STATUS_CHANGED, old_status=OrderStatus.ACTIVE, new_status=OrderStatus.CANCELLED,
+            )
+            OrderActivityLog.objects.filter(pk=event.pk).update(created_at=cancelled)
+            return order
+
+        cancelled_later(moment(1, 2), moment(2, 3))
+        self.order(self.manager, moment(2, 3), OrderStatus.ACTIVE, '100')
+        april_order = cancelled_later(moment(4, 2), moment(5, 3))
+        self.order(self.manager, moment(4, 3), OrderStatus.ACTIVE, '100')
+        self.order(self.manager, moment(5, 4), OrderStatus.CANCELLED, '100')
+        self.order(self.manager, moment(5, 5), OrderStatus.ACTIVE, '100')
+        cancelled_later(moment(5, 6), moment(6, 1))
+
+        data = self.report(month_from='2026-04', month_to='2026-05', compare_from='2026-01')
+        april, may = [month['rows'][0] for month in data['months']]
+        total = data['totals'][0]
+        self.assertEqual([row['values']['new_count'] for row in (april, may, total)], [2, 3, 5])
+        self.assertEqual([row['values']['cancelled_pct'] for row in (april, may, total)], ['50.00', '33.33', '40.00'])
+        self.assertEqual(april['change']['cancelled_pct'], -50)
+        self.assertEqual(total['change']['cancelled_pct'], -20)
+
+        detail = self.report(month_from='2026-04', month_to='2026-04', detail='new_count', status_month_to='2026-05')
+        order = next(item for item in detail['items'] if item['id'] == april_order.pk)
+        self.assertEqual(order['status'], OrderStatus.CANCELLED.label)
+
+    def test_designer_total_includes_older_catalog_cards_without_orders(self):
+        before_period = self.designer(self.manager, moment(1, 3), '+79170000001')
+        self.designer(self.manager, moment(2, 3), '+79170000002')
+        self.designer(self.manager, moment(3, 3), '+79170000003')
+        data = self.report(city=self.city.pk)
+        february, march = [month['rows'][0]['values'] for month in data['months']]
+        self.assertEqual([february['designers_count'], march['designers_count']], [2, 3])
+        self.assertEqual(february['active_designers_count'], 0)
+        self.assertEqual(data['totals'][0]['values']['designers_count'], 3)
+
+        detail = self.report(city=self.city.pk, month_to='2026-02', detail='designers_count')
+        self.assertIn(before_period.pk, [item['id'] for item in detail['items']])

@@ -48,6 +48,7 @@ export interface ManagementDetailSelection {
   title: string
   subtitle: string
   filters: ManagementFilters
+  statusMonthTo: string
 }
 
 interface ManagementDetailPage {
@@ -75,7 +76,10 @@ export async function getManagementReport(filters: ManagementFilters, signal: Ab
 
 export async function getManagementDetails(selection: ManagementDetailSelection, page: number, signal: AbortSignal) {
   const response = await apiClient.get<ManagementDetails>('/reports/management/', {
-    params: { ...reportParams(selection.filters), compare_from: '', detail: selection.metric, group: selection.group.join(','), page },
+    params: {
+      ...reportParams(selection.filters), compare_from: '', detail: selection.metric,
+      group: selection.group.join(','), page, status_month_to: selection.statusMonthTo,
+    },
     signal,
   })
   return response.data
