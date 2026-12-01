@@ -250,7 +250,7 @@ class ManagementReport:
         for pk, order in self.orders.items():
             if order.created_at >= end or order.group[:len(group)] != group:
                 continue
-            status = order.status_before(status_end)
+            status = order.status
             is_new = order.created_at >= start
             designer = order.designer_id if order.designer_created_at and order.designer_created_at < end else None
             new_designer = designer is not None and order.designer_created_at >= start
@@ -299,7 +299,23 @@ class ManagementReport:
                     row.new_designers.add(designer)
         return rows
 
-    def details(self, start, end, group, metric, page, *, status_end=None):
+    def details(self, start, end, group, metric, page, *, status_end=None, sum_months=False):
+        if sum_months and metric == 'designers_count':
+            entries = []
+            for month in range(start, end):
+                bucket = self.period(boundary(month), boundary(month + 1)).get(group)
+                if bucket:
+                    entries.extend((month_date(month).isoformat()[:7], pk) for pk in sorted(bucket.designers))
+            first = (page - 1) * DETAIL_PAGE_SIZE
+            selected = entries[first:first + DETAIL_PAGE_SIZE]
+            cards = Designer.objects.in_bulk(pk for _, pk in selected)
+            items = [{
+                'id': pk, 'month': month, 'full_name': cards[pk].full_name,
+                'studio': cards[pk].studio,
+                'created_on': timezone.localtime(cards[pk].created_at).date().isoformat(),
+                'orders_count': None, 'orders_amount': None,
+            } for month, pk in selected if pk in cards]
+            return {'kind': 'designers', 'count': len(entries), 'page_size': DETAIL_PAGE_SIZE, 'items': items}
         start, end = boundary(start), boundary(end)
         first = (page - 1) * DETAIL_PAGE_SIZE
         if metric in ORDER_DETAILS:
@@ -342,13 +358,23 @@ class ManagementReport:
             item['orders_amount'] = f'{amounts[pk]:.2f}'
         return {'kind': 'designers', 'count': len(ids), 'page_size': DETAIL_PAGE_SIZE, 'items': items}
 
-    def rows(self, start, end, comparison, report_end):
+    def rows(self, start, end, comparison, report_end, *, sum_months=False):
         current = self.period(boundary(start), boundary(end), status_end=boundary(report_end))
         baseline = self.period(
             boundary(comparison), boundary(comparison + end - start),
             status_end=boundary(comparison + report_end - start),
         ) if comparison is not None else {}
         keys = current.keys() | baseline.keys()
+        monthly_counts = defaultdict(int)
+        comparison_counts = defaultdict(int)
+        if sum_months:
+            for month in range(start, end):
+                for key, bucket in self.period(boundary(month), boundary(month + 1)).items():
+                    monthly_counts[key] += len(bucket.designers)
+            if comparison is not None:
+                for month in range(comparison, comparison + end - start):
+                    for key, bucket in self.period(boundary(month), boundary(month + 1)).items():
+                        comparison_counts[key] += len(bucket.designers)
 
         def sort_key(key):
             return tuple((self.names[i].get(pk, '').casefold(), pk or 0) for i, pk in enumerate(key))
@@ -356,9 +382,13 @@ class ManagementReport:
         rows = []
         for key in sorted(keys, key=sort_key):
             values = current.get(key, Metrics()).values()
+            if sum_months:
+                values['designers_count'] = monthly_counts[key]
             changes = None
             if comparison is not None:
                 previous = baseline.get(key, Metrics()).values()
+                if sum_months:
+                    previous['designers_count'] = comparison_counts[key]
                 changes = {
                     name: percentage(value - previous[name], previous[name])
                     if value is not None and previous[name] else None
@@ -413,10 +443,13 @@ class ManagementReportView(APIView):
             boundary(max(end, comparison + end - start) if comparison is not None else end), depth,
         )
         if metric is not None:
-            return Response(report.details(start, end, group, metric, page, status_end=boundary(detail_status_end)))
+            return Response(report.details(
+                start, end, group, metric, page, status_end=boundary(detail_status_end),
+                sum_months=params.get('sum_months') == '1',
+            ))
         return Response({
             'options': report.options,
-            'totals': report.rows(start, end, comparison, end),
+            'totals': report.rows(start, end, comparison, end, sum_months=True),
             'months': [{
                 'month': month_date(month).isoformat()[:7],
                 'compare_month': month_date(comparison + month - start).isoformat()[:7] if comparison is not None else None,

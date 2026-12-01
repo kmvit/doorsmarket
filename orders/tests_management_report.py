@@ -177,7 +177,7 @@ class ManagementReportTests(TestCase):
         self.assertEqual(snapshot['status'], OrderStatus.MEASUREMENT_DONE.label)
         self.assertEqual(snapshot['amount'], '200.00')
         snapshot = self.report(detail='new_count', **filters)['items'][0]
-        self.assertEqual(snapshot['status'], OrderStatus.ACTIVE.label)
+        self.assertEqual(snapshot['status'], OrderStatus.MEASUREMENT_DONE.label)
         self.assertEqual(snapshot['created_on'], '2026-02-05')
         designers = self.report(detail='new_designers_count', **filters)
         by_id = {item['id']: item for item in designers['items']}
@@ -189,7 +189,7 @@ class ManagementReportTests(TestCase):
         for metric in ('new_count', 'new_designers_count'):
             self.assertEqual(self.report(detail=metric, **filters)['count'], 0)
 
-    def test_cancelled_share_uses_creation_month_and_one_cutoff_per_report_period(self):
+    def test_cancelled_share_uses_creation_month_and_current_status(self):
         def cancelled_later(created, cancelled):
             order = self.order(self.manager, created, OrderStatus.CANCELLED, '100')
             event = order.log_activity(
@@ -210,9 +210,9 @@ class ManagementReportTests(TestCase):
         april, may = [month['rows'][0] for month in data['months']]
         total = data['totals'][0]
         self.assertEqual([row['values']['new_count'] for row in (april, may, total)], [2, 3, 5])
-        self.assertEqual([row['values']['cancelled_pct'] for row in (april, may, total)], ['50.00', '33.33', '40.00'])
+        self.assertEqual([row['values']['cancelled_pct'] for row in (april, may, total)], ['50.00', '66.67', '60.00'])
         self.assertEqual(april['change']['cancelled_pct'], -50)
-        self.assertEqual(total['change']['cancelled_pct'], -20)
+        self.assertEqual(total['change']['cancelled_pct'], 20)
 
         detail = self.report(month_from='2026-04', month_to='2026-04', detail='new_count', status_month_to='2026-05')
         order = next(item for item in detail['items'] if item['id'] == april_order.pk)
@@ -226,7 +226,10 @@ class ManagementReportTests(TestCase):
         february, march = [month['rows'][0]['values'] for month in data['months']]
         self.assertEqual([february['designers_count'], march['designers_count']], [2, 3])
         self.assertEqual(february['active_designers_count'], 0)
-        self.assertEqual(data['totals'][0]['values']['designers_count'], 3)
+        self.assertEqual(data['totals'][0]['values']['designers_count'], 5)
+        total_detail = self.report(city=self.city.pk, detail='designers_count', sum_months='1')
+        self.assertEqual(total_detail['count'], 5)
+        self.assertEqual(len({item['id'] for item in total_detail['items']}), 3)
 
         detail = self.report(city=self.city.pk, month_to='2026-02', detail='designers_count')
         self.assertIn(before_period.pk, [item['id'] for item in detail['items']])

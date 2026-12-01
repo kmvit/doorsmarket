@@ -58,17 +58,18 @@ function ManagementReportDetails({ selection, onClose }: { selection: Management
                   <span className="whitespace-nowrap tabular-nums">{formatRub(order.amount)}</span>
                 </li>
               )) : result.items.map((designer) => (
-                <li key={designer.id} className="flex flex-wrap items-start justify-between gap-2 px-4 py-3 text-sm">
+                <li key={`${designer.month ?? ''}-${designer.id}`} className="flex flex-wrap items-start justify-between gap-2 px-4 py-3 text-sm">
                   <div className="min-w-0 break-words">
                     <div className="font-medium">{designer.full_name}</div>
                     <div className="mt-1 text-gray-600">
                       В справочнике с {dateLabel(designer.created_on)}{designer.studio && ` · ${designer.studio}`}
+                      {designer.month && ` · Месяц отчёта ${designer.month.split('-').reverse().join('.')}`}
                     </div>
                   </div>
-                  <div className="whitespace-nowrap tabular-nums">
+                  {designer.orders_count != null && <div className="whitespace-nowrap tabular-nums">
                     {designer.orders_count} · {formatRub(designer.orders_amount)}
                     <div className="mt-1 text-xs text-gray-600">Новые заказы за период</div>
-                  </div>
+                  </div>}
                 </li>
               ))}
             </ul>

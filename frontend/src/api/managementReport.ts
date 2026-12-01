@@ -49,6 +49,7 @@ export interface ManagementDetailSelection {
   subtitle: string
   filters: ManagementFilters
   statusMonthTo: string
+  sumMonths: boolean
 }
 
 interface ManagementDetailPage {
@@ -58,7 +59,7 @@ interface ManagementDetailPage {
 
 type ManagementDetails = ManagementDetailPage & (
   | { kind: 'orders'; items: { id: number; client_name: string; kp_number: string; created_on: string; status: string; amount: string }[] }
-  | { kind: 'designers'; items: { id: number; full_name: string; studio: string; created_on: string; orders_count: number; orders_amount: string }[] }
+  | { kind: 'designers'; items: { id: number; month?: string; full_name: string; studio: string; created_on: string; orders_count: number | null; orders_amount: string | null }[] }
 )
 
 function reportParams(filters: ManagementFilters) {
@@ -79,6 +80,7 @@ export async function getManagementDetails(selection: ManagementDetailSelection,
     params: {
       ...reportParams(selection.filters), compare_from: '', detail: selection.metric,
       group: selection.group.join(','), page, status_month_to: selection.statusMonthTo,
+      sum_months: selection.sumMonths ? '1' : '',
     },
     signal,
   })
