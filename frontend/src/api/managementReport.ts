@@ -39,10 +39,43 @@ export interface ManagementReportData {
   months: { month: string; compare_month: string | null; rows: ManagementRow[] }[]
 }
 
-export async function getManagementReport(filters: ManagementFilters, signal: AbortSignal) {
+export type ManagementDetailMetric =
+  | 'pipeline_count' | 'new_count' | 'designers_count' | 'active_designers_count' | 'new_designers_count'
+
+export interface ManagementDetailSelection {
+  metric: ManagementDetailMetric
+  group: number[]
+  title: string
+  subtitle: string
+  filters: ManagementFilters
+}
+
+interface ManagementDetailPage {
+  count: number
+  page_size: number
+}
+
+type ManagementDetails = ManagementDetailPage & (
+  | { kind: 'orders'; items: { id: number; client_name: string; kp_number: string; created_on: string; status: string; amount: string }[] }
+  | { kind: 'designers'; items: { id: number; full_name: string; studio: string; created_on: string; orders_count: number; orders_amount: string }[] }
+)
+
+function reportParams(filters: ManagementFilters) {
   const { city, salon, manager, ...period } = filters
+  return { ...period, city: city.join(','), salon: salon.join(','), manager: manager.join(',') }
+}
+
+export async function getManagementReport(filters: ManagementFilters, signal: AbortSignal) {
   const response = await apiClient.get<ManagementReportData>('/reports/management/', {
-    params: { ...period, city: city.join(','), salon: salon.join(','), manager: manager.join(',') },
+    params: reportParams(filters),
+    signal,
+  })
+  return response.data
+}
+
+export async function getManagementDetails(selection: ManagementDetailSelection, page: number, signal: AbortSignal) {
+  const response = await apiClient.get<ManagementDetails>('/reports/management/', {
+    params: { ...reportParams(selection.filters), compare_from: '', detail: selection.metric, group: selection.group.join(','), page },
     signal,
   })
   return response.data

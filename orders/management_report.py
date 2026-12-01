@@ -24,6 +24,13 @@ PREPAY_STATUSES = OVERDUE_STATUSES | {
     OrderStatus.MEASUREMENT_DONE, OrderStatus.MEASUREMENT_PROCESSED,
 }
 LEVELS = {'month': 0, 'city': 1, 'salon': 2, 'manager': 3}
+ORDER_DETAILS = {'pipeline_count', 'new_count'}
+DESIGNER_DETAILS = {
+    'designers_count': 'designers',
+    'active_designers_count': 'active_designers',
+    'new_designers_count': 'new_designers',
+}
+DETAIL_PAGE_SIZE = 50
 
 
 def month_number(value):
@@ -131,6 +138,7 @@ class ManagementReport:
     def __init__(self, user, cities, salons, managers, end, depth):
         self.depth = depth
         visible_orders = order_scope(user)
+        self.visible_orders = visible_orders
         visible_salons = salon_scope(user)
         assigned_users = get_user_model().objects.filter(role='manager', salon__in=visible_salons)
 
@@ -237,19 +245,23 @@ class ManagementReport:
             prefix + 'pk', prefix + 'first_name', prefix + 'last_name', prefix + 'username',
         ).order_by().distinct().iterator()
 
+    def period_orders(self, start, end, group=()):
+        for pk, order in self.orders.items():
+            if order.created_at >= end or order.group[:len(group)] != group:
+                continue
+            status = order.status_before(end)
+            is_new = order.created_at >= start
+            designer = order.designer_id if order.designer_created_at and order.designer_created_at < end else None
+            new_designer = designer is not None and order.designer_created_at >= start
+            yield pk, order, status, is_new, designer, new_designer
+
     def period(self, start, end):
         rows = defaultdict(Metrics)
         rows[()] = Metrics()
 
-        for order in self.orders.values():
-            if order.created_at >= end:
-                continue
-            status = order.status_before(end)
-            is_new = order.created_at >= start
+        for _, order, status, is_new, designer, new_designer in self.period_orders(start, end):
             completed_before_end = bisect_left(order.measurements, end)
             completed_in_period = completed_before_end - bisect_left(order.measurements, start)
-            designer = order.designer_id if order.designer_created_at and order.designer_created_at < end else None
-            new_designer = designer is not None and order.designer_created_at >= start
 
             for depth in range(self.depth + 1):
                 row = rows[order.group[:depth]]
@@ -285,6 +297,48 @@ class ManagementReport:
                 if created >= start:
                     row.new_designers.add(designer)
         return rows
+
+    def details(self, start, end, group, metric, page):
+        start, end = boundary(start), boundary(end)
+        first = (page - 1) * DETAIL_PAGE_SIZE
+        if metric in ORDER_DETAILS:
+            matches = {
+                pk: (order.created_at, status, order.amount)
+                for pk, order, status, is_new, _, _ in self.period_orders(start, end, group)
+                if (status in PREPAY_STATUSES if metric == 'pipeline_count' else is_new)
+            }
+            ids = sorted(matches, key=lambda pk: (matches[pk][0], pk), reverse=True)
+            orders = self.visible_orders.in_bulk(ids[first:first + DETAIL_PAGE_SIZE])
+            items = []
+            for pk in ids[first:first + DETAIL_PAGE_SIZE]:
+                if pk not in orders:
+                    continue
+                created, status, amount = matches[pk]
+                items.append({
+                    'id': pk, 'client_name': orders[pk].client_name, 'kp_number': orders[pk].kp_number,
+                    'created_on': timezone.localtime(created).date().isoformat(),
+                    'status': OrderStatus(status).label if status in OrderStatus.values else status,
+                    'amount': f'{amount:.2f}',
+                })
+            return {'kind': 'orders', 'count': len(ids), 'page_size': DETAIL_PAGE_SIZE, 'items': items}
+
+        bucket = self.period(start, end).get(group)
+        ids = getattr(bucket, DESIGNER_DETAILS[metric]) if bucket else set()
+        cards = Designer.objects.filter(pk__in=ids).order_by('full_name', 'pk')
+        items = list(cards.values('id', 'full_name', 'studio', 'created_at')[first:first + DETAIL_PAGE_SIZE])
+        amounts = defaultdict(Decimal)
+        counts = defaultdict(int)
+        page_ids = {item['id'] for item in items}
+        for _, order, _, is_new, designer, _ in self.period_orders(start, end, group):
+            if is_new and designer in page_ids:
+                amounts[designer] += order.amount
+                counts[designer] += 1
+        for item in items:
+            pk = item['id']
+            item['created_on'] = timezone.localtime(item.pop('created_at')).date().isoformat()
+            item['orders_count'] = counts[pk]
+            item['orders_amount'] = f'{amounts[pk]:.2f}'
+        return {'kind': 'designers', 'count': len(ids), 'page_size': DETAIL_PAGE_SIZE, 'items': items}
 
     def rows(self, start, end, comparison):
         current = self.period(boundary(start), boundary(end))
@@ -334,10 +388,24 @@ class ManagementReportView(APIView):
         if comparison is not None and comparison + end - start > current + 1:
             raise ValidationError({'detail': 'Период сравнения выходит за текущий месяц.'})
 
+        metric = params.get('detail')
+        if metric is not None:
+            raw_group = params.get('group', '')
+            try:
+                group = tuple(int(part) for part in raw_group.split(',')) if raw_group else ()
+                page = int(params.get('page', '1'))
+            except ValueError:
+                raise ValidationError({'detail': 'Проверьте группу и номер страницы.'})
+            if (metric not in ORDER_DETAILS and metric not in DESIGNER_DETAILS
+                    or len(group) > depth or any(pk <= 0 for pk in group) or not 1 <= page <= 2**31 - 1):
+                raise ValidationError({'detail': 'Проверьте показатель, группу и номер страницы.'})
+
         report = ManagementReport(
             request.user, _ids(request, 'city'), _ids(request, 'salon'), _ids(request, 'manager'),
             boundary(max(end, comparison + end - start) if comparison is not None else end), depth,
         )
+        if metric is not None:
+            return Response(report.details(start, end, group, metric, page))
         return Response({
             'options': report.options,
             'totals': report.rows(start, end, comparison),

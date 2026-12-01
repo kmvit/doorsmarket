@@ -1,11 +1,13 @@
 import { Fragment, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  getManagementReport, ManagementFilters, ManagementMetric, ManagementReportData, ManagementRow,
+  getManagementReport, ManagementDetailMetric, ManagementDetailSelection, ManagementFilters,
+  ManagementMetric, ManagementReportData, ManagementRow,
 } from '../../api/managementReport'
 import { apiErrorText } from '../../api/installations'
 import MultiSelect from '../../components/common/MultiSelect'
 import { useAuthStore } from '../../store/authStore'
+import ManagementReportDetails from './ManagementReportDetails'
 
 const LEVELS = [
   ['month', 'По месяцам'],
@@ -25,6 +27,17 @@ const HEADERS: { label: string; columns: [ManagementMetric, string][] }[] = [
   { label: 'Новые дизайнеры', columns: [['new_designers_count', 'Кол-во'], ['new_designers_amount', 'Сумма заказов, ₽']] },
 ]
 const COLUMNS = HEADERS.flatMap(({ columns }) => columns)
+const DRILL_TITLES: Record<ManagementDetailMetric, string> = {
+  pipeline_count: 'Наработки до оплаты',
+  new_count: 'Новые наработки',
+  designers_count: 'Дизайнеры на конец периода',
+  active_designers_count: 'Дизайнеры с новыми заказами',
+  new_designers_count: 'Новые дизайнеры',
+}
+
+function supportsDetails(key: ManagementMetric): key is ManagementDetailMetric {
+  return Object.prototype.hasOwnProperty.call(DRILL_TITLES, key)
+}
 const MONTH_FORMAT = new Intl.DateTimeFormat('ru-RU', { month: 'long', year: 'numeric', timeZone: 'UTC' })
 const NUMBER_FORMAT = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 })
 const CHANGE_FORMAT = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2, signDisplay: 'exceptZero' })
@@ -43,7 +56,14 @@ function defaultFilters(): ManagementFilters {
   }
 }
 
-function ReportRows({ rows, label, compare }: { rows: ManagementRow[]; label: string; compare?: string }) {
+interface ReportRowsProps {
+  rows: ManagementRow[]
+  label: string
+  compare?: string
+  onDetails: (metric: ManagementDetailMetric, row: ManagementRow) => void
+}
+
+function ReportRows({ rows, label, compare, onDetails }: ReportRowsProps) {
   return rows.map((row) => {
     const depth = row.key.length
     const comparison = depth === 0 && compare
@@ -57,9 +77,16 @@ function ReportRows({ rows, label, compare }: { rows: ManagementRow[]; label: st
         {COLUMNS.map(([key]) => {
           const value = row.values[key]
           const change = row.change?.[key]
+          const displayValue = value == null ? '—' : NUMBER_FORMAT.format(Number(value))
           return (
             <td key={key} className="px-3 py-2 text-right whitespace-nowrap tabular-nums">
-              {value == null ? '—' : NUMBER_FORMAT.format(Number(value))}
+              {supportsDetails(key) && typeof value === 'number' && value > 0 ? (
+                <button type="button" onClick={() => onDetails(key, row)}
+                  aria-label={`${DRILL_TITLES[key]}, ${label}, ${row.labels.join(', ') || 'все доступные группы'}, ${displayValue}`}
+                  className="min-h-6 text-primary-700 underline underline-offset-2 hover:text-primary-900">
+                  {displayValue}
+                </button>
+              ) : displayValue}
               {row.change && (
                 <div className="text-xs font-normal text-gray-600">
                   {change == null ? '—' : `${CHANGE_FORMAT.format(change)}%`}
@@ -81,6 +108,7 @@ function ManagementReport() {
   const [report, setReport] = useState<ManagementReportData | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [details, setDetails] = useState<ManagementDetailSelection | null>(null)
 
   useEffect(() => {
     if (!allowed) return
@@ -109,6 +137,24 @@ function ManagementReport() {
     ? firstComparison === lastComparison ? monthLabel(firstComparison) : `${monthLabel(firstComparison)} – ${monthLabel(lastComparison)}`
     : undefined
 
+  const clearComparison = () => {
+    setFilters((current) => ({ ...current, compare_from: '' }))
+    setSubmitted((current) => current.compare_from ? { ...current, compare_from: '' } : current)
+  }
+
+  const openDetails = (metric: ManagementDetailMetric, row: ManagementRow, month?: string) => {
+    const from = month ?? submitted.month_from
+    const to = month ?? submitted.month_to
+    const period = from === to ? monthLabel(from) : `${monthLabel(from)} – ${monthLabel(to)}`
+    setDetails({
+      metric,
+      group: row.key,
+      title: DRILL_TITLES[metric],
+      subtitle: [period, ...row.labels].join(' · '),
+      filters: { ...submitted, month_from: from, month_to: to },
+    })
+  }
+
   return (
     <main className="container mx-auto max-w-screen-2xl px-4 py-6">
       <Link to="/orders/reports" className="text-sm text-primary-600 hover:underline">← Отчёты</Link>
@@ -119,15 +165,32 @@ function ManagementReport() {
         {([
           ['month_from', 'Первый месяц'],
           ['month_to', 'Последний месяц'],
-          ['compare_from', 'Первый месяц сравнения'],
         ] as const).map(([key, label]) => (
           <label key={key} className="min-w-0 text-xs font-medium text-gray-700">
             {label}
-            <input type="month" className={INPUT} value={filters[key]} required={key !== 'compare_from'}
+            <input type="month" className={INPUT} value={filters[key]} required
               placeholder="ГГГГ-ММ" pattern="[0-9]{4}-[0-9]{2}"
               onChange={(e) => setFilters({ ...filters, [key]: e.target.value })} />
           </label>
         ))}
+        <div className="col-span-2 min-w-0 text-xs font-medium text-gray-700 md:col-span-1">
+          <div className="flex items-baseline justify-between gap-2">
+            <label htmlFor="management-report-comparison">Первый месяц сравнения</label>
+            {(filters.compare_from || submitted.compare_from) && (
+              <button type="button" aria-label="Сбросить сравнение" onClick={clearComparison}
+                className="min-h-8 shrink-0 text-primary-700 hover:underline">
+                Сбросить
+              </button>
+            )}
+          </div>
+          <input id="management-report-comparison" type="month" className={INPUT} value={filters.compare_from}
+            placeholder="ГГГГ-ММ" pattern="[0-9]{4}-[0-9]{2}"
+            onChange={(e) => {
+              const month = e.target.value
+              if (month) setFilters((current) => ({ ...current, compare_from: month }))
+              else clearComparison()
+            }} />
+        </div>
         <label className="col-span-2 min-w-0 text-xs font-medium text-gray-700 md:col-span-1">
           Детализация
           <select className={INPUT} value={filters.level} onChange={(e) => setFilters({ ...filters, level: e.target.value })}>
@@ -159,6 +222,7 @@ function ManagementReport() {
       {error && <p role="alert" className="mb-4 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
       {report && !loading && !error && (
         <>
+          <p className="mb-2 text-sm text-gray-600">Нажмите на подчёркнутое число, чтобы открыть список заказов или дизайнеров.</p>
           <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white shadow-sm" tabIndex={0}
             role="region" aria-label="Помесячный отчёт по наработкам, замерам и дизайнерам">
             <table className="min-w-full text-sm text-gray-900">
@@ -174,10 +238,11 @@ function ManagementReport() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                <ReportRows rows={report.totals} label="Итого" compare={comparisonLabel} />
+                <ReportRows rows={report.totals} label="Итого" compare={comparisonLabel} onDetails={openDetails} />
                 {report.months.map(({ month, compare_month, rows }) => (
                   <Fragment key={month}>
-                    <ReportRows rows={rows} label={monthLabel(month)} compare={compare_month ? monthLabel(compare_month) : undefined} />
+                    <ReportRows rows={rows} label={monthLabel(month)} compare={compare_month ? monthLabel(compare_month) : undefined}
+                      onDetails={(metric, row) => openDetails(metric, row, month)} />
                   </Fragment>
                 ))}
               </tbody>
@@ -194,6 +259,7 @@ function ManagementReport() {
           </details>
         </>
       )}
+      {details && <ManagementReportDetails selection={details} onClose={() => setDetails(null)} />}
     </main>
   )
 }

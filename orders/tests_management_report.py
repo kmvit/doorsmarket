@@ -141,3 +141,42 @@ class ManagementReportTests(TestCase):
         ):
             with self.subTest(filters=filters):
                 self.assertEqual(self.client.get(URL, filters).status_code, 400)
+
+    def test_detail_lists_reconcile_with_the_selected_group_and_month(self):
+        older = self.designer(self.manager, moment(1, 3), '+79170000001')
+        new = self.designer(self.manager, moment(2, 3), '+79170000002')
+        idle = self.designer(self.manager, moment(2, 4), '+79170000003')
+        old = self.order(self.manager, moment(1, 4), OrderStatus.PAID, '100', older)
+        transition = old.log_activity(ActivityKind.STATUS_CHANGED, old_status=OrderStatus.ACTIVE, new_status=OrderStatus.PAID)
+        OrderActivityLog.objects.filter(pk=transition.pk).update(created_at=moment(3, 1))
+        created = self.order(self.manager, moment(2, 5), OrderStatus.ACTIVE, '200', new)
+        self.order(self.other_manager, moment(2, 6), OrderStatus.CANCELLED, '50', new)
+        group = (self.city.pk, self.salon.pk, self.manager.pk)
+        filters = {'month_to': '2026-02', 'level': 'manager'}
+        summary = self.report(**filters)['totals']
+        values = next(row['values'] for row in summary if tuple(row['key']) == group)
+        filters['group'] = ','.join(map(str, group))
+
+        for metric, expected in (
+            ('pipeline_count', [old.pk, created.pk]), ('new_count', [created.pk]),
+            ('designers_count', [older.pk, new.pk, idle.pk]), ('active_designers_count', [new.pk]),
+            ('new_designers_count', [new.pk, idle.pk]),
+        ):
+            with self.subTest(metric=metric):
+                result = self.report(detail=metric, **filters)
+                self.assertEqual(result['count'], values[metric])
+                self.assertCountEqual([item['id'] for item in result['items']], expected)
+
+        pipeline = self.report(detail='pipeline_count', **filters)
+        snapshot = next(item for item in pipeline['items'] if item['id'] == old.pk)
+        self.assertEqual(snapshot['status'], OrderStatus.ACTIVE.label)
+        self.assertEqual(snapshot['created_on'], '2026-01-04')
+        designers = self.report(detail='new_designers_count', **filters)
+        by_id = {item['id']: item for item in designers['items']}
+        self.assertEqual(by_id[new.pk]['orders_amount'], '200.00')
+        self.assertEqual(by_id[idle.pk]['orders_count'], 0)
+        self.assertEqual(self.report(detail='pipeline_count', page=2, **filters)['items'], [])
+
+        self.client.force_authenticate(self.other_manager)
+        for metric in ('new_count', 'new_designers_count'):
+            self.assertEqual(self.report(detail=metric, **filters)['count'], 0)
