@@ -79,13 +79,14 @@ class ManagementReportTests(TestCase):
         data = self.report(level='manager', compare_from='2026-01')
         february, march = [month['rows'][0] for month in data['months']]
         self.assertEqual(february['values'], {
-            'pipeline_count': 2, 'pipeline_amount': '300.00',
+            'pipeline_count': 1, 'pipeline_amount': '200.00',
             'new_count': 2, 'new_amount': '250.00', 'cancelled_pct': '50.00', 'measured_pct': '50.00',
             'measurements_count': 2, 'measurements_amount': '200.00', 'designers_count': 2,
             'active_designers_count': 1, 'active_designers_amount': '250.00',
             'new_designers_count': 2, 'new_designers_amount': '250.00',
         })
         self.assertEqual(february['change']['new_amount'], 150)
+        self.assertIsNone(february['change']['pipeline_amount'])
         self.assertIsNone(february['change']['measurements_amount'])
         self.assertEqual(march['values']['pipeline_amount'], '600.00')
         self.assertEqual(march['values']['new_designers_count'], 0)
@@ -149,7 +150,11 @@ class ManagementReportTests(TestCase):
         old = self.order(self.manager, moment(1, 4), OrderStatus.PAID, '100', older)
         transition = old.log_activity(ActivityKind.STATUS_CHANGED, old_status=OrderStatus.ACTIVE, new_status=OrderStatus.PAID)
         OrderActivityLog.objects.filter(pk=transition.pk).update(created_at=moment(3, 1))
-        created = self.order(self.manager, moment(2, 5), OrderStatus.ACTIVE, '200', new)
+        created = self.order(self.manager, moment(2, 5), OrderStatus.MEASUREMENT_DONE, '200', new)
+        transition = created.log_activity(
+            ActivityKind.STATUS_CHANGED, old_status=OrderStatus.ACTIVE, new_status=OrderStatus.MEASUREMENT_DONE,
+        )
+        OrderActivityLog.objects.filter(pk=transition.pk).update(created_at=moment(3, 2))
         self.order(self.other_manager, moment(2, 6), OrderStatus.CANCELLED, '50', new)
         group = (self.city.pk, self.salon.pk, self.manager.pk)
         filters = {'month_to': '2026-02', 'level': 'manager'}
@@ -158,7 +163,7 @@ class ManagementReportTests(TestCase):
         filters['group'] = ','.join(map(str, group))
 
         for metric, expected in (
-            ('pipeline_count', [old.pk, created.pk]), ('new_count', [created.pk]),
+            ('pipeline_count', [created.pk]), ('new_count', [created.pk]),
             ('designers_count', [older.pk, new.pk, idle.pk]), ('active_designers_count', [new.pk]),
             ('new_designers_count', [new.pk, idle.pk]),
         ):
@@ -168,9 +173,12 @@ class ManagementReportTests(TestCase):
                 self.assertCountEqual([item['id'] for item in result['items']], expected)
 
         pipeline = self.report(detail='pipeline_count', **filters)
-        snapshot = next(item for item in pipeline['items'] if item['id'] == old.pk)
+        snapshot = pipeline['items'][0]
+        self.assertEqual(snapshot['status'], OrderStatus.MEASUREMENT_DONE.label)
+        self.assertEqual(snapshot['amount'], '200.00')
+        snapshot = self.report(detail='new_count', **filters)['items'][0]
         self.assertEqual(snapshot['status'], OrderStatus.ACTIVE.label)
-        self.assertEqual(snapshot['created_on'], '2026-01-04')
+        self.assertEqual(snapshot['created_on'], '2026-02-05')
         designers = self.report(detail='new_designers_count', **filters)
         by_id = {item['id']: item for item in designers['items']}
         self.assertEqual(by_id[new.pk]['orders_amount'], '200.00')

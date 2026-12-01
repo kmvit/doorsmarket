@@ -265,7 +265,7 @@ class ManagementReport:
 
             for depth in range(self.depth + 1):
                 row = rows[order.group[:depth]]
-                if status in PREPAY_STATUSES:
+                if order.status in PREPAY_STATUSES:
                     row.pipeline_count += 1
                     row.pipeline_amount += order.amount
                 if is_new:
@@ -302,10 +302,11 @@ class ManagementReport:
         start, end = boundary(start), boundary(end)
         first = (page - 1) * DETAIL_PAGE_SIZE
         if metric in ORDER_DETAILS:
+            pipeline = metric == 'pipeline_count'
             matches = {
-                pk: (order.created_at, status, order.amount)
+                pk: (order.created_at, order.status if pipeline else status, order.amount)
                 for pk, order, status, is_new, _, _ in self.period_orders(start, end, group)
-                if (status in PREPAY_STATUSES if metric == 'pipeline_count' else is_new)
+                if (order.status in PREPAY_STATUSES if pipeline else is_new)
             }
             ids = sorted(matches, key=lambda pk: (matches[pk][0], pk), reverse=True)
             orders = self.visible_orders.in_bulk(ids[first:first + DETAIL_PAGE_SIZE])
