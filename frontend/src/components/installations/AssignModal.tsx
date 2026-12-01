@@ -1,4 +1,3 @@
-import InstallerPaymentChoice from '../complaints/InstallerPaymentChoice'
 import type { Complaint } from '../../types/complaints'
 import { complaintsAPI } from '../../api/complaints'
 import { canManageService } from '../../types/auth'
@@ -45,6 +44,8 @@ const AssignModal = ({ installation, complaint, preset, onClose, onDone }: Props
   const visit = installation?.status === 'planned' ? installation.current_visit : null
   const target = complaint ?? installation
   const editing = Boolean(visit || complaint?.planned_installation_date)
+  const needsPaymentChoice = Boolean(complaint && complaint.installer_work_paid == null)
+  const [choosingPayment, setChoosingPayment] = useState(needsPaymentChoice)
   const [paid, setPaid] = useState(complaint?.installer_work_paid ?? null)
   const [delegate, setDelegate] = useState(false)
   const [installers, setInstallers] = useState<Installer[]>([])
@@ -125,7 +126,7 @@ const AssignModal = ({ installation, complaint, preset, onClose, onDone }: Props
   const save = async () => {
     setError(null)
     if (complaint && paid === null) {
-      setError('Укажите, оплачивается ли работа монтажника.')
+      setChoosingPayment(true)
       return
     }
     if (!assignments.length) { setError('Выберите монтажника'); return }
@@ -183,8 +184,31 @@ const AssignModal = ({ installation, complaint, preset, onClose, onDone }: Props
           <button type="button" onClick={onClose} className="text-gray-400 hover:text-gray-600 text-xl leading-none">✕</button>
         </div>
 
-        {complaint && complaint.installer_work_paid == null && (
-          <InstallerPaymentChoice value={paid} onChange={setPaid} />
+        {choosingPayment ? (
+          <div className="rounded-xl border border-primary-200 bg-primary-50 p-4">
+            <h3 className="font-semibold text-gray-900">Оплачивается ли работа монтажника?</h3>
+            <p className="mt-1 text-sm text-gray-600">
+              В рекламации ещё нет отметки об оплате. Ваш выбор сохранится вместе с назначением.
+            </p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              {[true, false].map((value) => (
+                <button key={String(value)} type="button"
+                  onClick={() => { setPaid(value); setChoosingPayment(false) }}
+                  className="rounded-xl border border-primary-300 bg-white px-4 py-2 text-sm font-medium text-primary-800 hover:bg-primary-100">
+                  {value ? 'Оплачивается' : 'Не оплачивается'}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
+        <div hidden={choosingPayment}>
+        {needsPaymentChoice && (
+          <div className="mb-4 flex flex-wrap items-center gap-2 text-sm text-gray-700">
+            <span>{paid ? 'Работа монтажника оплачивается' : 'Работа монтажника не оплачивается'}</span>
+            <button type="button" onClick={() => setChoosingPayment(true)} className="text-primary-700 underline">
+              Изменить
+            </button>
+          </div>
         )}
         <div className="mb-4">
           <p className="text-sm font-medium text-gray-700 mb-1">Монтажники</p>
@@ -309,6 +333,7 @@ const AssignModal = ({ installation, complaint, preset, onClose, onDone }: Props
             className="px-5 py-2 text-sm font-medium text-white rounded-xl bg-primary-600 hover:bg-primary-700 disabled:opacity-50">
             {isSaving ? 'Сохранение…' : editing ? 'Сохранить' : 'Назначить'}
           </button>
+        </div>
         </div>
       </div>
     </div>
