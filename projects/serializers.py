@@ -319,6 +319,15 @@ class ComplaintDetailSerializer(ComplaintScheduleSerializer):
     def validate(self, attrs):
         actor = getattr(self.context.get('request'), 'user', None)
         source_order = attrs.get('source_order')
+        if actor and actor.role == 'multi_city_leader':
+            order = attrs.get('source_order', getattr(self.instance, 'source_order', None))
+            manager = attrs.get('manager', getattr(self.instance, 'manager', None))
+            initiator = self.instance.initiator if self.instance else actor
+            city_id = order.salon.city_id if order else (
+                initiator.city_id or (manager.city_id if manager else None)
+            )
+            if city_id not in actor.leadership_city_ids():
+                raise serializers.ValidationError({'detail': 'Выберите заказ или менеджера закреплённого города.'})
         if actor and actor.role == 'group_leader' and source_order:
             if source_order.salon_id not in actor.managed_salon_ids():
                 raise serializers.ValidationError({'source_order': 'Выберите заказ закреплённого салона.'})
@@ -546,6 +555,15 @@ class ComplaintCreateSerializer(serializers.ModelSerializer):
         if actor and not actor.can_assign_complaint_installer and attrs.get('complaint_type') == ComplaintType.INSTALLER:
             raise PermissionDenied('Направлять рекламацию монтажнику может только сервис-менеджер.')
         source_order = attrs.get('source_order')
+        if actor and actor.role == 'multi_city_leader':
+            order = attrs.get('source_order', getattr(self.instance, 'source_order', None))
+            manager = attrs.get('manager', getattr(self.instance, 'manager', None))
+            initiator = self.instance.initiator if self.instance else actor
+            city_id = order.salon.city_id if order else (
+                initiator.city_id or (manager.city_id if manager else None)
+            )
+            if city_id not in actor.leadership_city_ids():
+                raise serializers.ValidationError({'detail': 'Выберите заказ или менеджера закреплённого города.'})
         if actor and actor.role == 'group_leader' and source_order:
             if source_order.salon_id not in actor.managed_salon_ids():
                 raise serializers.ValidationError({'source_order_id': 'Выберите заказ закреплённого салона.'})
@@ -617,7 +635,7 @@ class ComplaintCreateSerializer(serializers.ModelSerializer):
                     )
                     validated_data['recipient'] = service_manager or validated_data.get('manager')
                 # admin/leader создают с типом "Фабрика" — получатель ОР
-                elif complaint_type == 'factory' and request.user.role in ['admin', 'leader', 'group_leader']:
+                elif complaint_type == 'factory' and request.user.role in ['admin', 'leader', 'multi_city_leader', 'group_leader']:
                     complaint_dept = User.objects.filter(role='complaint_department', is_active=True).first()
                     if complaint_dept:
                         validated_data['recipient'] = complaint_dept
@@ -665,7 +683,21 @@ class ShippingRegistrySerializer(serializers.ModelSerializer):
 
     def validate_manager_id(self, user):
         return keep_or_active(self, user, 'manager')
-    
+
+    def validate(self, attrs):
+        actor = getattr(self.context.get('request'), 'user', None)
+        if actor and actor.role == 'multi_city_leader':
+            from .api_views import city_leader_complaints_q
+            complaint = attrs.get('complaint', getattr(self.instance, 'complaint', None))
+            manager = attrs.get('manager', getattr(self.instance, 'manager', None))
+            if complaint:
+                allowed = Complaint.objects.filter(city_leader_complaints_q(actor), pk=complaint.pk).exists()
+            else:
+                allowed = manager and manager.city_id in actor.leadership_city_ids()
+            if not allowed:
+                raise serializers.ValidationError({'detail': 'Выберите рекламацию или менеджера закреплённого города.'})
+        return attrs
+
     lift_type_display = serializers.CharField(source='get_lift_type_display', read_only=True)
     lift_method_display = serializers.CharField(source='get_lift_method_display', read_only=True)
     order_type_display = serializers.CharField(source='get_order_type_display', read_only=True)

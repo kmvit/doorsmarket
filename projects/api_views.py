@@ -51,6 +51,8 @@ def _manager_has_complaint_access(user, complaint):
     Менеджер имеет доступ к рекламации, если он назначен на неё
     или если он из того же города, что и назначенный менеджер (или инициатор, если менеджер не назначен).
     """
+    if user.role == 'multi_city_leader':
+        return Complaint.objects.filter(pk=complaint.pk).filter(city_leader_complaints_q(user)).exists()
     if user.role == 'group_leader':
         return Complaint.objects.filter(pk=complaint.pk).filter(group_leader_complaints_q(user)).exists()
     if not user.has_manager_permissions:
@@ -69,6 +71,18 @@ def _manager_has_complaint_access(user, complaint):
     if not complaint.manager and complaint.initiator and initiator_city_id == user_city.id:
         return True
     return False
+
+
+def city_leader_complaints_q(user, prefix='', *, city_id=None):
+    cities = user.leadership_city_ids()
+    if city_id is not None:
+        cities = [city for city in cities if str(city) == str(city_id)]
+    return (
+        Q(**{f'{prefix}source_order__salon__city_id__in': cities})
+        | Q(**{f'{prefix}source_order__isnull': True, f'{prefix}initiator__city_id__in': cities})
+        | Q(**{f'{prefix}source_order__isnull': True, f'{prefix}initiator__city__isnull': True,
+               f'{prefix}manager__city_id__in': cities})
+    )
 
 
 def group_leader_complaints_q(user):
@@ -141,6 +155,8 @@ def scope_complaints_for_user(queryset, user):
     Видимость рекламаций по роли. Общая для раздела рекламаций и списка
     монтажей (рекламационные монтажи), чтобы правила не разошлись.
     """
+    if user.role == 'multi_city_leader':
+        return queryset.filter(city_leader_complaints_q(user))
     # Администратор видит все рекламации. Django superuser (is_staff) тоже получает полный доступ
     if user.role == 'admin' or getattr(user, 'is_staff', False) or getattr(user, 'is_superuser', False):
         pass  # Без фильтрации — видит все
@@ -314,6 +330,7 @@ class ComplaintViewSet(viewsets.ModelViewSet):
             }
             # Задачи руководителя группы — как у руководителя (видимость уже сужена выше)
             role_task_filters['group_leader'] = role_task_filters['leader']
+            role_task_filters['multi_city_leader'] = role_task_filters['leader']
             
             role_filters = role_task_filters.get(user.role, {})
             if user.combines_service_roles:
@@ -337,7 +354,9 @@ class ComplaintViewSet(viewsets.ModelViewSet):
                 queryset = queryset.exclude(status__in=CLOSED_STATUSES)
         
         # Фильтр по городу только для админа, staff и ОР (через query param)
-        if city_id and (user.role in ['admin', 'complaint_department'] or getattr(user, 'is_staff', False)):
+        if city_id and user.role == 'multi_city_leader':
+            queryset = queryset.filter(city_leader_complaints_q(user, city_id=city_id))
+        elif city_id and (user.role in ['admin', 'complaint_department'] or getattr(user, 'is_staff', False)):
             queryset = queryset.filter(
                 Q(initiator__city_id=city_id) |
                 Q(recipient__city_id=city_id) |
@@ -663,7 +682,7 @@ class ComplaintViewSet(viewsets.ModelViewSet):
         
         # Админы, лидеры и Django staff/superuser имеют полный доступ.
         # Руководитель группы получает объект только из своих салонов (get_queryset).
-        if user.role in ['admin', 'leader', 'group_leader'] or getattr(user, 'is_staff', False) or getattr(user, 'is_superuser', False):
+        if user.role in ['admin', 'leader', 'multi_city_leader', 'group_leader'] or getattr(user, 'is_staff', False) or getattr(user, 'is_superuser', False):
             return
         
         # Проверка доступа по ролям
@@ -1128,7 +1147,7 @@ class ComplaintViewSet(viewsets.ModelViewSet):
         user = request.user
         
         # Проверка прав доступа
-        if user.role not in ['service_manager', 'manager', 'admin', 'leader', 'group_leader']:
+        if user.role not in ['service_manager', 'manager', 'admin', 'leader', 'multi_city_leader', 'group_leader']:
             return Response(
                 {'error': 'У вас нет прав для редактирования контактных данных'},
                 status=status.HTTP_403_FORBIDDEN
@@ -1723,7 +1742,7 @@ class ComplaintViewSet(viewsets.ModelViewSet):
         user = request.user
         
         # Проверяем права доступа
-        if not user.can_manage_service and user.role not in ['admin', 'leader', 'group_leader']:
+        if not user.can_manage_service and user.role not in ['admin', 'leader', 'multi_city_leader', 'group_leader']:
             return Response(
                 {'error': 'Недостаточно прав для выполнения этого действия'},
                 status=status.HTTP_403_FORBIDDEN
@@ -1844,7 +1863,7 @@ class ShippingRegistryViewSet(viewsets.ModelViewSet):
         user = self.request.user
         
         # Проверка прав доступа согласно @role_required из views.py
-        allowed_roles = ['manager', 'service_manager', 'complaint_department', 'admin', 'leader', 'group_leader']
+        allowed_roles = ['manager', 'service_manager', 'complaint_department', 'admin', 'leader', 'multi_city_leader', 'group_leader']
         if user.role not in allowed_roles:
             from rest_framework.exceptions import PermissionDenied
             raise PermissionDenied("У вас нет прав для доступа к реестру на отгрузку")
@@ -1869,6 +1888,11 @@ class ShippingRegistryViewSet(viewsets.ModelViewSet):
             else:
                 # Если город у СМ не задан, не показываем чужие города
                 queryset = queryset.none()
+        elif user.role == 'multi_city_leader':
+            queryset = queryset.filter(
+                Q(complaint__isnull=True, manager__city_id__in=user.leadership_city_ids())
+                | city_leader_complaints_q(user, 'complaint__')
+            )
         elif user.role == 'group_leader':
             # Руководитель группы — записи менеджеров своих салонов
             queryset = queryset.filter(manager__salon_id__in=user.managed_salon_ids())
@@ -1930,7 +1954,7 @@ class ReturnRegistryViewSet(viewsets.ModelViewSet):
         """
         user = self.request.user
 
-        allowed_roles = ['manager', 'service_manager', 'complaint_department', 'admin', 'leader', 'group_leader']
+        allowed_roles = ['manager', 'service_manager', 'complaint_department', 'admin', 'leader', 'multi_city_leader', 'group_leader']
         if user.role not in allowed_roles:
             from rest_framework.exceptions import PermissionDenied
             raise PermissionDenied("У вас нет прав для доступа к реестру на возврат")
@@ -1948,6 +1972,11 @@ class ReturnRegistryViewSet(viewsets.ModelViewSet):
                 queryset = queryset.filter(manager=user)
             else:
                 queryset = queryset.none()
+        elif user.role == 'multi_city_leader':
+            queryset = queryset.filter(
+                Q(complaint__isnull=True, manager__city_id__in=user.leadership_city_ids())
+                | city_leader_complaints_q(user, 'complaint__')
+            )
         elif user.role == 'group_leader':
             # Руководитель группы — записи менеджеров своих салонов
             queryset = queryset.filter(manager__salon_id__in=user.managed_salon_ids())
@@ -1994,6 +2023,8 @@ class ComplaintReasonViewSet(viewsets.ReadOnlyModelViewSet):
 
 def _user_has_complaint_access(user, complaint):
     """Проверка доступа пользователя к рекламации (для DefectiveProduct, Attachment и т.д.)"""
+    if user.role == 'multi_city_leader':
+        return Complaint.objects.filter(pk=complaint.pk).filter(city_leader_complaints_q(user)).exists()
     if user.role in ['admin', 'leader'] or getattr(user, 'is_staff', False) or getattr(user, 'is_superuser', False):
         return True
     if user.role == 'group_leader':
@@ -2021,6 +2052,8 @@ def _user_has_complaint_access(user, complaint):
 class ComplaintRelatedViewSet(viewsets.ModelViewSet):
     def combined_service_scope(self, queryset):
         user = self.request.user
+        if user.role == 'multi_city_leader':
+            return queryset.filter(city_leader_complaints_q(user, 'complaint__'))
         if not user.combines_service_roles:
             return queryset
         complaints = Complaint.objects.filter(salon_complaints_q(user))
@@ -2029,7 +2062,7 @@ class ComplaintRelatedViewSet(viewsets.ModelViewSet):
     def check_combined_service_target(self, serializer):
         user = self.request.user
         complaint = serializer.validated_data.get('complaint')
-        if user.combines_service_roles and complaint and not _user_has_complaint_access(user, complaint):
+        if (user.combines_service_roles or user.role == 'multi_city_leader') and complaint and not _user_has_complaint_access(user, complaint):
             raise PermissionDenied('У вас нет доступа к этой рекламации.')
 
     def perform_create(self, serializer):
@@ -2322,10 +2355,12 @@ class DashboardStatsView(APIView):
                     Q(status='moscow_service', moscow_service_deadline__lt=timezone.now())
                 )
             )
-        elif user.role in ('leader', 'group_leader'):
+        elif user.role in ('leader', 'multi_city_leader', 'group_leader'):
             if user.role == 'group_leader':
                 # Руководитель группы — рекламации своих салонов
                 leader_city_filter = group_leader_complaints_q(user)
+            elif user.role == 'multi_city_leader':
+                leader_city_filter = city_leader_complaints_q(user)
             elif getattr(user, 'city', None):
                 leader_city_filter = Q(initiator__city=user.city)
             else:

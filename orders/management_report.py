@@ -70,8 +70,8 @@ def salon_scope(user):
     salons = Salon.objects.all()
     if user.role == 'admin':
         return salons
-    if user.role == 'leader' and user.city_id:
-        return salons.filter(city_id=user.city_id)
+    if user.role in ('leader', 'multi_city_leader'):
+        return salons.filter(city_id__in=user.leadership_city_ids())
     if user.role == 'group_leader':
         return salons.filter(pk__in=user.managed_salon_ids())
     if user.role == 'manager' and user.salon_id:
@@ -160,6 +160,8 @@ class ManagementReport:
             city_names.update(Designer.objects.exclude(city=None).order_by().values_list('city_id', 'city__name').distinct())
         elif user.role == 'leader' and user.city_id:
             city_names[user.city_id] = user.city.name
+        elif user.role == 'multi_city_leader':
+            city_names.update(user.managed_cities.values_list('pk', 'name'))
 
         self.names = (city_names, {pk: item[1] for pk, item in salon_names.items()}, manager_names)
         self.options = {
@@ -215,8 +217,8 @@ class ManagementReport:
         if not salons and not managers:
             if user.role == 'admin':
                 catalog_scope = Q()
-            elif user.role == 'leader' and user.city_id:
-                catalog_scope |= Q(city_id=user.city_id)
+            elif user.role in ('leader', 'multi_city_leader'):
+                catalog_scope |= Q(city_id__in=user.leadership_city_ids())
 
         cards = Designer.objects.filter(catalog_scope, created_at__lt=end).alias(
             report_city=Coalesce('city_id', 'created_by__salon__city_id'),

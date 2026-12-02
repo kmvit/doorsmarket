@@ -6,14 +6,14 @@ const REPORTS = [
     to: '/orders/reports/management',
     title: 'Наработки, замеры и дизайнеры',
     text: 'Помесячная сводка по городам, салонам и менеджерам со сравнением периодов',
-    roles: ['admin', 'leader', 'group_leader', 'manager'],
+    roles: ['admin', 'leader', 'multi_city_leader', 'group_leader', 'manager'],
   },
   {
     to: '/orders/reports/designers',
     title: 'Дизайнеры',
     text: 'Заказы через дизайнеров за период: суммы, статусы, выплаченные бонусы',
     // Менеджеру — по его салону
-    roles: ['admin', 'leader', 'group_leader', 'manager'],
+    roles: ['admin', 'leader', 'multi_city_leader', 'group_leader', 'manager'],
   },
   {
     to: '/orders/reports/service-managers',
@@ -21,14 +21,14 @@ const REPORTS = [
     text: 'Замеры каждого СМ за период: проёмы, сумма по шкале, удалённость, итого за месяц, выгрузка в Excel',
     smTitle: 'Моя зарплата',
     smText: 'Мои замеры за период: проёмы, сумма по шкале, удалённость, итого за месяц, выгрузка в Excel',
-    roles: ['admin', 'leader', 'group_leader', 'service_manager'],
+    roles: ['admin', 'leader', 'multi_city_leader', 'group_leader', 'service_manager'],
   },
   {
     to: '/orders/reports/ratings',
     title: 'Оценки клиентов',
     text: 'Оценки после монтажа за любой период: по сотрудникам, салонам, городам, по каждому параметру и в динамике',
     // Оценки видят все
-    roles: ['admin', 'leader', 'group_leader', 'service_manager', 'manager'],
+    roles: ['admin', 'leader', 'multi_city_leader', 'group_leader', 'service_manager', 'manager'],
   },
 ]
 

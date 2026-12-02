@@ -197,7 +197,7 @@ const ComplaintProcess = () => {
   }
 
   // Проверка прав доступа - только СМ, ОР, админ и руководитель могут обрабатывать рекламации
-  const canProcess = canManageService(user) || ['complaint_department', 'admin', 'leader', 'group_leader'].includes(user?.role || '')
+  const canProcess = canManageService(user) || ['complaint_department', 'admin', 'leader', 'multi_city_leader', 'group_leader'].includes(user?.role || '')
   
   if (!canProcess) {
     return (

@@ -5,7 +5,7 @@ import { useAuthStore } from '../../store/authStore'
 import { ROLE_DISPLAY } from '../../utils/constants'
 import apiClient from '../../api/client'
 
-const ORDERS_ROLES = ['manager', 'service_manager', 'leader', 'group_leader', 'admin']
+const ORDERS_ROLES = ['manager', 'service_manager', 'leader', 'multi_city_leader', 'group_leader', 'admin']
 
 const Header = () => {
   const { user, logout, isAuthenticated, isLoading } = useAuthStore()
@@ -178,7 +178,7 @@ const Header = () => {
                 </Link>
               )}
 
-              {(user.role === 'admin' || (user.role === 'leader' || user.role === 'group_leader')) && (
+              {(user.role === 'admin' || (user.role === 'leader' || user.role === 'multi_city_leader' || user.role === 'group_leader')) && (
                 <Link
                   to="/users"
                   className={`inline-flex items-center whitespace-nowrap px-3 py-2 text-sm font-medium rounded-xl transition-all ${
@@ -310,7 +310,7 @@ const Header = () => {
               )}
 
               {/* Справочник дизайнеров — менеджеру, руководителю, админу в модуле заказов */}
-              {isOrdersModule && ['manager', 'leader', 'group_leader', 'admin'].includes(user.role) && (
+              {isOrdersModule && ['manager', 'leader', 'multi_city_leader', 'group_leader', 'admin'].includes(user.role) && (
                 <Link
                   to="/orders/designers"
                   className={`inline-flex items-center whitespace-nowrap px-3 py-2 text-sm font-medium rounded-xl transition-all ${
@@ -328,7 +328,7 @@ const Header = () => {
 
               {/* Отчёты — всегда в меню: руководителю и админу, СМ — его зарплата.
                   Раньше пункт был только внутри раздела заказов, и его не находили */}
-              {['admin', 'leader', 'group_leader', 'service_manager', 'manager'].includes(user.role) && (
+              {['admin', 'leader', 'multi_city_leader', 'group_leader', 'service_manager', 'manager'].includes(user.role) && (
                 <Link
                   to="/orders/reports"
                   className={`inline-flex items-center whitespace-nowrap px-3 py-2 text-sm font-medium rounded-xl transition-all ${
@@ -346,7 +346,7 @@ const Header = () => {
 
               {/* Замеры — для СМ / admin / leader в модуле заказов; монтажнику —
                   всегда (замеры своего города, только просмотр) */}
-              {((isOrdersModule && ['service_manager', 'admin', 'leader', 'group_leader'].includes(user.role))
+              {((isOrdersModule && ['service_manager', 'admin', 'leader', 'multi_city_leader', 'group_leader'].includes(user.role))
                 || user.role === 'installer') && (
                 <Link
                   to="/measurements"
@@ -546,7 +546,7 @@ const Header = () => {
               </Link>
             )}
 
-            {['manager', 'leader', 'group_leader', 'admin'].includes(user.role) && (
+            {['manager', 'leader', 'multi_city_leader', 'group_leader', 'admin'].includes(user.role) && (
               <Link
                 to="/orders/designers"
                 onClick={() => setMobileMenuOpen(false)}
@@ -559,7 +559,7 @@ const Header = () => {
               </Link>
             )}
 
-            {['admin', 'leader', 'group_leader', 'service_manager', 'manager'].includes(user.role) && (
+            {['admin', 'leader', 'multi_city_leader', 'group_leader', 'service_manager', 'manager'].includes(user.role) && (
               <Link
                 to="/orders/reports"
                 onClick={() => setMobileMenuOpen(false)}
@@ -585,7 +585,7 @@ const Header = () => {
               </Link>
             )}
 
-            {(user.role === 'admin' || (user.role === 'leader' || user.role === 'group_leader')) && (
+            {(user.role === 'admin' || (user.role === 'leader' || user.role === 'multi_city_leader' || user.role === 'group_leader')) && (
               <Link
                 to="/users"
                 onClick={() => setMobileMenuOpen(false)}

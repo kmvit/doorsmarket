@@ -44,9 +44,17 @@ class UserAdmin(BaseUserAdmin):
         }),
     )
 
+    fieldsets += (('Руководитель нескольких подразделений', {'fields': ('managed_cities',)}),)
+    add_fieldsets = BaseUserAdmin.add_fieldsets + (
+        ('Доступ', {'fields': ('role', 'city', 'managed_cities')}),
+    )
+
     def formfield_for_manytomany(self, db_field, request, **kwargs):
         # Салоны группы — простыми галочками: двухсписочный виджет на телефоне
         # неудобен (галочка в системном списке только выделяет, переносить надо стрелкой)
+        if db_field.name == 'managed_cities':
+            kwargs['widget'] = forms.CheckboxSelectMultiple
+            kwargs['queryset'] = City.objects.order_by('name')
         if db_field.name == 'managed_salons':
             kwargs['widget'] = forms.CheckboxSelectMultiple
             kwargs['queryset'] = Salon.objects.select_related('city').order_by('city__name', 'name')

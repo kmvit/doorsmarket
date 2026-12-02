@@ -205,6 +205,13 @@ class LogoutView(APIView):
 class CityListView(generics.ListAPIView):
     """Список всех городов"""
     queryset = City.objects.all()
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        if getattr(self.request.user, 'role', None) == 'multi_city_leader':
+            return queryset.filter(pk__in=self.request.user.leadership_city_ids())
+        return queryset
+
     serializer_class = CitySerializer
     permission_classes = [permissions.AllowAny]
 
@@ -216,6 +223,10 @@ class UserListView(generics.ListAPIView):
     
     def get_queryset(self):
         queryset = User.objects.filter(is_active=True).select_related('city')
+        if self.request.user.role == 'multi_city_leader':
+            from django.db.models import Q
+            cities = self.request.user.leadership_city_ids()
+            queryset = queryset.filter(Q(city_id__in=cities) | Q(city__isnull=True, salon__city_id__in=cities))
         
         # Фильтрация по роли
         role = self.request.query_params.get('role')
@@ -309,7 +320,7 @@ class WebRegisterView(View):
             return render(request, 'users/register.html', {'cities': cities})
         
         # Запрет создания администраторов через регистрацию
-        if role in ('admin', 'service_manager'):
+        if role in ('admin', 'service_manager', 'multi_city_leader'):
             messages.error(request, 'Эту роль назначают в админке.')
             return render(request, 'users/register.html', {'cities': cities})
         
@@ -535,9 +546,12 @@ class WebDashboardView(View):
                 'Просрочен ответ',
                 Q(complaint_type='factory', status='factory_response_overdue')
             )
-        elif user.role == 'leader':
+        elif user.role in ('leader', 'multi_city_leader'):
             user_city = getattr(user, 'city', None)
-            if user_city:
+            if user.role == 'multi_city_leader':
+                from projects.api_views import city_leader_complaints_q
+                leader_city_filter = city_leader_complaints_q(user)
+            elif user_city:
                 leader_city_filter = Q(initiator__city=user_city)
             else:
                 # Если у руководителя не задан город, не показываем чужие города
@@ -594,6 +608,13 @@ def user_list(request):
     
     # Получаем всех пользователей
     users = User.objects.select_related('city')
+    cities = City.objects.all()
+    if request.user.role == 'multi_city_leader':
+        managed = request.user.leadership_city_ids()
+        users = users.filter(Q(city_id__in=managed) | Q(city__isnull=True, salon__city_id__in=managed))
+        cities = cities.filter(pk__in=managed)
+    visible_users = users
+
     
     # Фильтрация по роли
     role_filter = request.GET.get('role')
@@ -629,17 +650,16 @@ def user_list(request):
     
     # Статистика
     stats = {
-        'total': User.objects.count(),
-        'active': User.objects.filter(is_active=True).count(),
+        'total': visible_users.count(),
+        'active': visible_users.filter(is_active=True).count(),
         'by_role': {}
     }
     
     from users.models import Role
     for role_value, role_label in Role.choices:
-        stats['by_role'][role_value] = User.objects.filter(role=role_value).count()
+        stats['by_role'][role_value] = visible_users.filter(role=role_value).count()
     
     # Данные для фильтров
-    cities = City.objects.all()
     roles = Role.choices
     
     context = {

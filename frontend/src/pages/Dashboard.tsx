@@ -66,12 +66,12 @@ const Dashboard = () => {
   const [orderFolders, setOrderFolders] = useState<OrderFolderCount[]>([])
   const [installationFolders, setInstallationFolders] = useState<InstallationFolderCount[]>([])
 
-  const showWorkshopCard = user && ['manager', 'service_manager', 'leader', 'group_leader', 'admin'].includes(user.role)
+  const showWorkshopCard = user && ['manager', 'service_manager', 'leader', 'multi_city_leader', 'group_leader', 'admin'].includes(user.role)
   const isManager = user?.role === 'manager'
   const isSM = user?.role === 'service_manager'
   const combinesService = isManager && canManageService(user)
   const managerOnlyInstallations = isManager && !combinesService
-  const isLeader = (user?.role === 'leader' || user?.role === 'group_leader')
+  const isLeader = (user?.role === 'leader' || user?.role === 'multi_city_leader' || user?.role === 'group_leader')
   const isInstaller = user?.role === 'installer'
 
   // Папки Фазы 6: менеджеру — свои заказы, СМ и руководителю — заказы города (пайплайн замера)
@@ -189,7 +189,7 @@ const Dashboard = () => {
       manager: 'Менеджер',
       installer: 'Монтажник',
       complaint_department: 'Отдел рекламаций',
-      leader: 'Руководитель подразделения',
+      leader: 'Руководитель подразделения',      multi_city_leader: 'Руководитель нескольких подразделений',
       group_leader: 'Руководитель группы салонов',
     }
     return roles[role] || role

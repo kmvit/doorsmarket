@@ -16,7 +16,7 @@ const formatKm = (km: string | number) => `${Number(km).toLocaleString('ru-RU', 
  */
 const ServiceManagerReport = () => {
   const { user } = useAuthStore()
-  const isAdmin = user?.role === 'admin'
+  const canChooseCity = user?.role === 'admin' || user?.role === 'multi_city_leader'
   // Сервис-менеджер видит только свой отчёт (сервер отдаёт только его замеры)
   const isSM = user?.role === 'service_manager'
   // Зарплату обычно считают за прошлый месяц
@@ -33,8 +33,8 @@ const ServiceManagerReport = () => {
   const [downloading, setDownloading] = useState<string | null>(null)
 
   useEffect(() => {
-    if (isAdmin) apiClient.get('/cities/').then((r) => setCities(r.data.results || r.data)).catch(() => {})
-  }, [isAdmin])
+    if (canChooseCity) apiClient.get('/cities/').then((r) => setCities(r.data.results || r.data)).catch(() => {})
+  }, [canChooseCity])
 
   useEffect(() => {
     let cancelled = false
@@ -72,7 +72,7 @@ const ServiceManagerReport = () => {
 
   const periodLabel = [period.date_from, period.date_to].filter(Boolean).join('_') || 'всё-время'
 
-  if (user && !['leader', 'group_leader', 'admin', 'service_manager'].includes(user.role)) {
+  if (user && !['leader', 'multi_city_leader', 'group_leader', 'admin', 'service_manager'].includes(user.role)) {
     return (
       <div className="container mx-auto px-4 py-8">
         <div className="bg-amber-50 border border-amber-200 text-amber-800 px-4 py-6 rounded-xl">Отчёт доступен руководителю</div>
@@ -141,7 +141,7 @@ const ServiceManagerReport = () => {
               className={inputCls}
             />
           </div>
-          {isAdmin && (
+          {canChooseCity && (
             <div>
               <label className="block text-xs font-medium text-gray-600 mb-1">Город</label>
               <select value={city} onChange={(e) => setCity(e.target.value)} className={inputCls}>

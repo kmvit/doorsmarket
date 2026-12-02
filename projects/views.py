@@ -45,6 +45,9 @@ def _complaint_for_view(request, pk):
     if request.user.role == 'group_leader':
         from .api_views import group_leader_complaints_q
         queryset = queryset.filter(group_leader_complaints_q(request.user))
+    if request.user.role == 'multi_city_leader':
+        from .api_views import city_leader_complaints_q
+        queryset = queryset.filter(city_leader_complaints_q(request.user))
     if request.user.combines_service_roles:
         queryset = queryset.filter(salon_complaints_q(request.user))
     return get_object_or_404(queryset, pk=pk)
@@ -65,6 +68,9 @@ def complaint_list(request):
     if request.user.role == 'group_leader':
         from .api_views import group_leader_complaints_q
         complaints = complaints.filter(group_leader_complaints_q(request.user))
+    if request.user.role == 'multi_city_leader':
+        from .api_views import city_leader_complaints_q
+        complaints = complaints.filter(city_leader_complaints_q(request.user))
     if request.user.combines_service_roles:
         complaints = complaints.filter(salon_complaints_q(request.user))
     
@@ -146,7 +152,8 @@ def complaint_list(request):
             },
         }
         
-        role_filters = role_task_filters.get(request.user.role, {})
+        role = 'leader' if request.user.role == 'multi_city_leader' else request.user.role
+        role_filters = role_task_filters.get(role, {})
         task_filter = role_filters.get(my_tasks_key)
         if task_filter:
             complaints = complaints.filter(task_filter)
@@ -186,6 +193,10 @@ def complaint_list(request):
             else:
                 complaints = complaints.filter(recipient=request.user)
     
+    if request.user.role == 'multi_city_leader':
+        from .api_views import city_leader_complaints_q
+        complaints = complaints.filter(city_leader_complaints_q(request.user))
+
     # Исключаем закрытые и выполненные рекламации по умолчанию
     exclude_closed_param = request.GET.get('exclude_closed')
     if exclude_closed_param is None:
@@ -200,7 +211,11 @@ def complaint_list(request):
     cities = None
     selected_city_id = request.GET.get('city', '').strip()
 
-    if request.user.role in ['admin', 'complaint_department']:
+    if request.user.role == 'multi_city_leader':
+        from .api_views import city_leader_complaints_q
+        if selected_city_id := request.GET.get('city'):
+            complaints = complaints.filter(city_leader_complaints_q(request.user, city_id=selected_city_id))
+    elif request.user.role in ['admin', 'complaint_department']:
         cities = City.objects.order_by('name')
         if selected_city_id:
             complaints = complaints.filter(
@@ -474,7 +489,7 @@ def complaint_edit(request, pk):
     if not (
         complaint.initiator == request.user or
         request.user.combines_service_roles or
-        request.user.role in ['service_manager', 'admin', 'leader'] or
+        request.user.role in ['service_manager', 'admin', 'leader', 'multi_city_leader'] or
         _manager_can_edit(complaint)
     ):
         messages.error(request, 'У вас нет прав для редактирования этой рекламации')
@@ -618,6 +633,10 @@ def complaint_create(request):
                     except ValueError as exc:
                         messages.error(request, str(exc))
                         raise
+                if request.user.role == 'multi_city_leader':
+                    city_id = request.user.city_id or getattr(manager, 'city_id', None)
+                    if city_id not in request.user.leadership_city_ids():
+                        raise ValueError('Выберите менеджера закреплённого города.')
                 # Создаем рекламацию
                 complaint = Complaint.objects.create(
                     installer_work_paid=paid,
@@ -736,6 +755,12 @@ def shipping_registry(request):
     ).all()
     if request.user.role == 'group_leader':
         shipping_entries = shipping_entries.filter(manager__salon_id__in=request.user.managed_salon_ids())
+    if request.user.role == 'multi_city_leader':
+        from .api_views import city_leader_complaints_q
+        shipping_entries = shipping_entries.filter(
+            Q(complaint__isnull=True, manager__city_id__in=request.user.leadership_city_ids())
+            | city_leader_complaints_q(request.user, 'complaint__')
+        )
     
     # Фильтрация по городам
     if request.user.role == 'manager':
@@ -826,7 +851,14 @@ def shipping_registry(request):
 def shipping_detail(request, pk):
     """Детальная страница записи реестра на отгрузку"""
     
-    entry = get_object_or_404(ShippingRegistry, pk=pk)
+    entries = ShippingRegistry.objects.all()
+    if request.user.role == 'multi_city_leader':
+        from .api_views import city_leader_complaints_q
+        entries = entries.filter(
+            Q(complaint__isnull=True, manager__city_id__in=request.user.leadership_city_ids())
+            | city_leader_complaints_q(request.user, 'complaint__')
+        )
+    entry = get_object_or_404(entries, pk=pk)
     if request.user.role == 'group_leader' and entry.manager.salon_id not in request.user.managed_salon_ids():
         raise PermissionDenied('Запись другого салона.')
     
@@ -1097,13 +1129,17 @@ def installer_planning(request):
     ).order_by('-created_at')
     
     # Admin и Leader видят все рекламации с назначенным монтажником
-    if request.user.role in ['admin', 'leader']:
+    if request.user.role in ['admin', 'leader', 'multi_city_leader']:
         complaints = Complaint.objects.filter(
             installer_assigned__isnull=False
         ).select_related(
             'initiator', 'recipient', 'manager', 'production_site', 'reason', 'installer_assigned'
         ).order_by('-created_at')
     
+    if request.user.role == 'multi_city_leader':
+        from .api_views import city_leader_complaints_q
+        complaints = complaints.filter(city_leader_complaints_q(request.user))
+
     # Исключаем закрытые и выполненные рекламации по умолчанию
     exclude_closed_param = request.GET.get('exclude_closed')
     if exclude_closed_param is None:
@@ -1190,6 +1226,8 @@ def installer_planning(request):
     if request.user.role == 'installer':
         # Для монтажника считаем все его задачи (и назначенные, и созданные им)
         stats_base_filter = Q(installer_assigned=request.user) | Q(initiator=request.user)
+    elif request.user.role == 'multi_city_leader':
+        stats_base_filter = Q(installer_assigned__isnull=False) & city_leader_complaints_q(request.user)
     elif request.user.role in ['admin', 'leader']:
         # Для админа и руководителя - все рекламации с назначенным монтажником
         stats_base_filter = Q(installer_assigned__isnull=False)
@@ -1252,6 +1290,9 @@ def manager_production(request):
     if request.user.role == 'group_leader':
         from .api_views import group_leader_complaints_q
         complaints = complaints.filter(group_leader_complaints_q(request.user))
+    if request.user.role == 'multi_city_leader':
+        from .api_views import city_leader_complaints_q
+        complaints = complaints.filter(city_leader_complaints_q(request.user))
     
     # Фильтруем по менеджеру
     # Админ, лидер и менеджер видят все
@@ -1324,12 +1365,16 @@ def or_factory_complaints(request):
         'initiator', 'recipient', 'manager', 'production_site', 'reason'
     ).order_by('-created_at')
     
+    if request.user.role == 'multi_city_leader':
+        from .api_views import city_leader_complaints_q
+        complaints = complaints.filter(city_leader_complaints_q(request.user))
+
     if request.method == 'POST':
         action = request.POST.get('action')
         complaint_id = request.POST.get('complaint_id')
         
         try:
-            complaint = Complaint.objects.get(id=complaint_id)
+            complaint = _complaint_for_view(request, complaint_id)
             
             if action == 'factory_approve':
                 # ОР одобряет рекламацию - запуск в производство
@@ -1388,7 +1433,7 @@ def complaint_history(request, pk):
     
     # Проверка прав доступа
     # Менеджер, СМ, Админ, Лидер и ОР видят историю всех рекламаций
-    if request.user.role not in ['manager', 'service_manager', 'admin', 'leader', 'complaint_department']:
+    if request.user.role not in ['manager', 'service_manager', 'admin', 'leader', 'multi_city_leader', 'complaint_department']:
         messages.error(request, 'У вас нет доступа к истории рекламаций')
         return redirect('projects:complaint_detail', pk=complaint.id)
     

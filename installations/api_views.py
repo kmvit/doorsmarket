@@ -316,6 +316,8 @@ class InstallationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
         if request.user.role == 'admin':
             city = request.query_params.get('city')
             return qs.filter(city_id=city) if str(city or '').isdigit() else qs
+        if request.user.role == 'multi_city_leader':
+            return qs.filter(city_id__in=request.user.leadership_city_ids())
         if request.user.role == 'group_leader':
             return qs.filter(city__salons__id__in=request.user.managed_salon_ids()).distinct()
         if request.user.combines_service_roles and request.user.salon_id:

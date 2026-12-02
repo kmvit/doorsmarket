@@ -103,6 +103,8 @@ def get_orders_queryset_for_user(user):
         return qs
     if user.role == 'group_leader':
         return qs.filter(salon_id__in=user.managed_salon_ids())
+    if user.role == 'multi_city_leader':
+        return qs.filter(salon__city_id__in=user.leadership_city_ids())
     if user.role in ('leader', 'service_manager'):
         if hasattr(user, 'city') and user.city:
             return qs.filter(salon__city=user.city)
@@ -223,6 +225,10 @@ class DesignerViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
         if user.role == 'group_leader':
             # Салоны группы могут быть в разных городах — дизайнеры всех этих городов
             qs = qs.filter(city__salons__id__in=user.managed_salon_ids()).distinct()
+        elif user.role == 'multi_city_leader':
+            qs = qs.filter(city_id__in=user.leadership_city_ids())
+            if (city := self.request.query_params.get('city')) and city.isdigit():
+                qs = qs.filter(city_id=int(city))
         elif user.role != 'admin':
             city_id = user_city_id(user)
             qs = qs.filter(city_id=city_id) if city_id else qs.none()
@@ -263,15 +269,15 @@ def leadership_salons(user):
     salons = Salon.objects.filter(is_active=True)
     if user.role == 'group_leader':
         return salons.filter(pk__in=user.managed_salon_ids())
-    if user.role == 'leader' and user.city_id:
-        return salons.filter(city_id=user.city_id)
+    if user.role in ('leader', 'multi_city_leader'):
+        return salons.filter(city_id__in=user.leadership_city_ids())
     return salons.none()
 
 
 def assignable_managers(user):
     scope = Q(salon__in=leadership_salons(user))
-    if user.role == 'leader' and user.city_id:
-        scope |= Q(salon__isnull=True, city_id=user.city_id)
+    if user.role in ('leader', 'multi_city_leader'):
+        scope |= Q(salon__isnull=True, city_id__in=user.leadership_city_ids())
     return get_user_model().objects.filter(scope, role='manager', is_active=True)
 
 
@@ -292,7 +298,7 @@ class SalonViewSet(viewsets.ReadOnlyModelViewSet):
             if hasattr(user, 'salon') and user.salon_id:
                 return qs.filter(id=user.salon_id)
             return qs.none()
-        if user.role in ('group_leader', 'leader'):
+        if user.role in ('group_leader', 'leader', 'multi_city_leader'):
             return leadership_salons(user).select_related('city')
         # СМ и руководитель — все салоны своего города
         if hasattr(user, 'city') and user.city:
@@ -690,7 +696,7 @@ class OrderViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'])
     def designer_paid(self, request, pk=None):
         """Менеджер отмечает выплату дизайнеру. Тело: {amount}. Заказ уходит из папки «Выплаты дизайнерам»."""
-        if request.user.role not in ('manager', 'admin', 'leader', 'group_leader'):
+        if request.user.role not in ('manager', 'admin', 'leader', 'multi_city_leader', 'group_leader'):
             return Response({'detail': 'Выплату дизайнеру отмечает менеджер.'}, status=status.HTTP_403_FORBIDDEN)
         order = self.get_object()
         if not (order.has_designer and order.designer_id):
@@ -760,6 +766,8 @@ class OrderViewSet(viewsets.ModelViewSet):
         user = self.request.user
         if user.combines_service_roles and salon.pk != user.salon_id:
             raise PermissionDenied('Выберите свой салон.')
+        if user.role == 'multi_city_leader' and salon.city_id not in user.leadership_city_ids():
+            raise PermissionDenied('Выберите салон закреплённого города.')
         if user.role == 'group_leader' and (
             not salon.is_active or salon.pk not in user.managed_salon_ids()
         ):
@@ -807,7 +815,7 @@ class OrderViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=['get'])
     def assignment_managers(self, request):
-        if request.user.role not in ('leader', 'group_leader'):
+        if request.user.role not in ('leader', 'multi_city_leader', 'group_leader'):
             raise PermissionDenied('Назначать менеджера может руководитель.')
         managers = assignable_managers(request.user).order_by('last_name', 'first_name', 'username')
         return Response(OrderManagerSerializer(managers, many=True).data)
@@ -1382,7 +1390,7 @@ class OrderViewSet(viewsets.ModelViewSet):
         """
         from django.utils.dateparse import parse_date
         order = self.get_object()
-        if request.user.role not in ('manager', 'admin', 'leader', 'group_leader'):
+        if request.user.role not in ('manager', 'admin', 'leader', 'multi_city_leader', 'group_leader'):
             return Response(
                 {'detail': 'Менять статус заказа может только менеджер/руководитель.'},
                 status=status.HTTP_403_FORBIDDEN,
@@ -1471,7 +1479,7 @@ class OrderViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'], url_path='mark_measurement_irrelevant')
     def mark_measurement_irrelevant(self, request, pk=None):
         """СМ помечает замер (или ещё не назначенную заявку) неактуальным."""
-        if not request.user.can_manage_service and request.user.role not in ('admin', 'leader', 'group_leader'):
+        if not request.user.can_manage_service and request.user.role not in ('admin', 'leader', 'multi_city_leader', 'group_leader'):
             return Response(
                 {'detail': 'Пометить замер неактуальным может только сервис-менеджер.'},
                 status=status.HTTP_403_FORBIDDEN,
@@ -1516,7 +1524,7 @@ class OrderViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'], url_path='confirm_measurement_irrelevant')
     def confirm_measurement_irrelevant(self, request, pk=None):
         """Менеджер подтверждает: заявка уходит в «Неактуальные» и из работы пропадает."""
-        if request.user.role not in ('manager', 'admin', 'leader', 'group_leader'):
+        if request.user.role not in ('manager', 'admin', 'leader', 'multi_city_leader', 'group_leader'):
             return Response(
                 {'detail': 'Решение по неактуальности принимает менеджер.'},
                 status=status.HTTP_403_FORBIDDEN,
@@ -1548,7 +1556,7 @@ class OrderViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'], url_path='keep_measurement_relevant')
     def keep_measurement_relevant(self, request, pk=None):
         """Менеджер оставляет замер актуальным: пометка снимается."""
-        if request.user.role not in ('manager', 'admin', 'leader', 'group_leader'):
+        if request.user.role not in ('manager', 'admin', 'leader', 'multi_city_leader', 'group_leader'):
             return Response(
                 {'detail': 'Решение по неактуальности принимает менеджер.'},
                 status=status.HTTP_403_FORBIDDEN,
@@ -1757,7 +1765,7 @@ class OrderActionReminderViewSet(viewsets.ModelViewSet):
 
     def _check_order_scope(self, serializer):
         order = serializer.validated_data.get('order')
-        if self.request.user.role == 'group_leader' and order:
+        if self.request.user.role in ('group_leader', 'multi_city_leader') and order:
             if not get_orders_queryset_for_user(self.request.user).filter(pk=order.pk).exists():
                 raise PermissionDenied('Заказ другого салона.')
 
@@ -2441,7 +2449,7 @@ class MeasurementViewSet(viewsets.ModelViewSet):
         ЗП СМ). Новый уходит тому же СМ в «Назначить замер», заказ возвращается
         в «Заявка на замер». Связка с позициями по умолчанию берёт последний замер.
         """
-        if request.user.role not in ('manager', 'admin', 'leader', 'group_leader'):
+        if request.user.role not in ('manager', 'admin', 'leader', 'multi_city_leader', 'group_leader'):
             return Response(
                 {'detail': 'Назначить повторный замер может только менеджер.'},
                 status=status.HTTP_403_FORBIDDEN,

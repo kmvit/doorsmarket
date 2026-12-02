@@ -99,7 +99,7 @@ class RegisterSerializer(serializers.ModelSerializer):
             })
         
         # Запрет создания администраторов через API регистрации
-        if attrs.get('role') in ('admin', 'service_manager'):
+        if attrs.get('role') in ('admin', 'service_manager', 'multi_city_leader'):
             raise serializers.ValidationError({
                 "role": "Эту роль назначают в админке."
             })

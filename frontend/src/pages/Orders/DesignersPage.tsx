@@ -13,7 +13,7 @@ import { DesignerForm } from '../../components/orders/OrderSalesFieldsBlock'
  */
 const DesignersPage = () => {
   const { user } = useAuthStore()
-  const isAdmin = user?.role === 'admin'
+  const canChooseCity = user?.role === 'admin' || user?.role === 'multi_city_leader'
   const [designers, setDesigners] = useState<Designer[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -24,19 +24,19 @@ const DesignersPage = () => {
   const [cityId, setCityId] = useState<number | null>(null)
 
   useEffect(() => {
-    if (isAdmin) apiClient.get('/cities/').then((r) => setCities(r.data.results || r.data)).catch(() => {})
-  }, [isAdmin])
+    if (canChooseCity) apiClient.get('/cities/').then((r) => setCities(r.data.results || r.data)).catch(() => {})
+  }, [canChooseCity])
 
   const load = () => {
     setIsLoading(true)
     setError(null)
-    designersAPI.directory(isAdmin ? cityId : null)
+    designersAPI.directory(canChooseCity ? cityId : null)
       .then(setDesigners)
       .catch(() => setError('Не удалось загрузить дизайнеров'))
       .finally(() => setIsLoading(false))
   }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(load, [cityId, isAdmin])
+  useEffect(load, [cityId, canChooseCity])
 
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -60,7 +60,7 @@ const DesignersPage = () => {
     setEditingId(null)
   }
 
-  if (user && !['manager', 'leader', 'group_leader', 'admin'].includes(user.role)) {
+  if (user && !['manager', 'leader', 'multi_city_leader', 'group_leader', 'admin'].includes(user.role)) {
     return (
       <div className="container mx-auto px-4 py-8">
         <div className="bg-amber-50 border border-amber-200 text-amber-800 px-4 py-6 rounded-xl">Справочник дизайнеров вам недоступен</div>
@@ -74,15 +74,15 @@ const DesignersPage = () => {
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Дизайнеры</h1>
           <p className="text-sm text-gray-500 mt-1">
-            {isAdmin ? 'Дизайнеры всех городов' : 'Дизайнеры вашего города'} — заведение и правка карточек
+            {user?.role === 'admin' ? 'Дизайнеры всех городов' : 'Дизайнеры доступных городов'} — заведение и правка карточек
           </p>
         </div>
         {!creating && (
           <button
             type="button"
             onClick={() => { setCreating(true); setEditingId(null) }}
-            disabled={isAdmin && !cityId}
-            title={isAdmin && !cityId ? 'Сначала выберите город — дизайнер заводится в нём' : undefined}
+            disabled={canChooseCity && !cityId}
+            title={canChooseCity && !cityId ? 'Сначала выберите город — дизайнер заводится в нём' : undefined}
             className="px-4 py-2 text-sm font-medium text-white bg-primary-600 hover:bg-primary-700 rounded-xl disabled:opacity-50"
           >
             + Новый дизайнер
@@ -98,7 +98,7 @@ const DesignersPage = () => {
           placeholder="Поиск: фамилия, имя, студия или телефон"
           className="flex-1 min-w-[220px] rounded-lg border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500"
         />
-        {isAdmin && (
+        {canChooseCity && (
           <select
             value={cityId ?? ''}
             onChange={(e) => setCityId(e.target.value ? Number(e.target.value) : null)}
@@ -112,7 +112,7 @@ const DesignersPage = () => {
 
       {creating && (
         <div className="mb-4">
-          <DesignerForm cityId={isAdmin ? cityId : null} onCancel={() => setCreating(false)} onSaved={saved} />
+          <DesignerForm cityId={canChooseCity ? cityId : null} onCancel={() => setCreating(false)} onSaved={saved} />
         </div>
       )}
 
@@ -140,7 +140,7 @@ const DesignersPage = () => {
                       {d.phone}
                       {d.studio && <> · {d.studio}</>}
                       {d.bonus_percent != null && <> · бонус {d.bonus_percent}%</>}
-                      {isAdmin && d.city_name && <> · {d.city_name}</>}
+                      {canChooseCity && d.city_name && <> · {d.city_name}</>}
                     </div>
                   </div>
                   <div className="flex items-center gap-4 shrink-0">

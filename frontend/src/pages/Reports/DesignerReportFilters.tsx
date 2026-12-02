@@ -75,15 +75,15 @@ interface Props {
 
 const DesignerReportFilterBar = ({ filters, onChange }: Props) => {
   const { user } = useAuthStore()
-  const isAdmin = user?.role === 'admin'
+  const canChooseCity = user?.role === 'admin' || user?.role === 'multi_city_leader'
   const [salons, setSalons] = useState<Salon[]>([])
   const [cities, setCities] = useState<{ id: number; name: string }[]>([])
 
   useEffect(() => {
     salonsAPI.getAll().then(setSalons).catch(() => {})
     // Город выбирает только админ: руководитель и так видит лишь свой
-    if (isAdmin) apiClient.get('/cities/').then((r) => setCities(r.data.results || r.data)).catch(() => {})
-  }, [isAdmin])
+    if (canChooseCity) apiClient.get('/cities/').then((r) => setCities(r.data.results || r.data)).catch(() => {})
+  }, [canChooseCity])
 
   const visibleSalons = filters.city ? salons.filter((s) => String(s.city) === filters.city) : salons
 
@@ -115,7 +115,7 @@ const DesignerReportFilterBar = ({ filters, onChange }: Props) => {
           <label className="block text-xs font-medium text-gray-600 mb-1">по</label>
           <input type="date" value={filters.date_to} onChange={(e) => onChange({ date_to: e.target.value })} className={inputCls} />
         </div>
-        {isAdmin && (
+        {canChooseCity && (
           <div>
             <label className="block text-xs font-medium text-gray-600 mb-1">Город</label>
             <select

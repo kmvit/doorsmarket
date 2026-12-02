@@ -14,7 +14,7 @@ export interface PeopleFilterValue {
 export const EMPTY_PEOPLE_FILTER: PeopleFilterValue = { cities: [], salons: [], managers: [] }
 
 /** Фильтры «город / салон / менеджер» видны руководителю и админу. */
-export const canFilterByPeople = (role?: string) => (role === 'leader' || role === 'group_leader') || role === 'admin'
+export const canFilterByPeople = (role?: string) => (role === 'leader' || role === 'multi_city_leader' || role === 'group_leader') || role === 'admin'
 
 /** Значение из sessionStorage старого формата (до городов и салонов) → новый вид. */
 export const normalizePeopleFilter = (v: unknown): PeopleFilterValue => {
@@ -46,15 +46,15 @@ const PeopleFilters = ({
   labelClassName = 'block text-xs font-medium text-gray-600 mb-1',
   fieldClassName = 'w-48 rounded-lg border-gray-300 shadow-sm text-sm px-3 py-2',
 }: Props) => {
-  const isAdmin = role === 'admin'
+  const canChooseCity = role === 'admin' || role === 'multi_city_leader'
   const [cities, setCities] = useState<{ id: number; name: string }[]>([])
   const [salons, setSalons] = useState<Salon[]>([])
   const [managers, setManagers] = useState<OrderManager[]>([])
 
   useEffect(() => {
     salonsAPI.getAll().then(setSalons).catch(() => {})
-    if (isAdmin) apiClient.get('/cities/').then((r) => setCities(r.data.results || r.data)).catch(() => {})
-  }, [isAdmin])
+    if (canChooseCity) apiClient.get('/cities/').then((r) => setCities(r.data.results || r.data)).catch(() => {})
+  }, [canChooseCity])
 
   const visibleSalons = useMemo(
     () => (value.cities.length ? salons.filter((s) => value.cities.includes(String(s.city))) : salons),
@@ -93,7 +93,7 @@ const PeopleFilters = ({
 
   return (
     <>
-      {isAdmin && (
+      {canChooseCity && (
         <div>
           <label className={labelClassName}>Город</label>
           <MultiSelect

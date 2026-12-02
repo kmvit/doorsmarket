@@ -59,7 +59,7 @@
                 <div class="bg-white/80 backdrop-blur-sm rounded-3xl shadow-2xl p-6 border border-gray-100">
                     <div class="flex items-center justify-between mb-4">
                         <h2 class="text-xl font-bold text-gray-900">Информация о заказе</h2>
-                        {% if user.role in 'service_manager,manager,admin,leader' %}
+                        {% if user.role in 'service_manager,manager,admin,leader,multi_city_leader' %}
                         <button onclick="toggleEditContactForm()" class="px-4 py-2 bg-gradient-to-r from-blue-500 to-cyan-500 text-white text-sm font-semibold rounded-xl hover:shadow-lg transition-all">
                             <svg class="inline h-4 w-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/>
@@ -366,7 +366,7 @@
                 <div class="bg-white/80 backdrop-blur-sm rounded-3xl shadow-2xl p-6 border border-gray-100">
                     <h2 class="text-lg font-bold text-gray-900 mb-4">Действия</h2>
                     <div class="space-y-2">
-                        {% if user.role in 'service_manager,manager,admin,leader,complaint_department' %}
+                        {% if user.role in 'service_manager,manager,admin,leader,multi_city_leader,complaint_department' %}
                         <a href="{% url 'projects:complaint_history' complaint.id %}" class="block w-full px-4 py-2 bg-gradient-to-r from-purple-500 to-indigo-500 text-white text-center font-semibold rounded-xl hover:shadow-lg transition-all duration-200">
                             <svg class="h-5 w-5 inline mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
@@ -375,9 +375,9 @@
                         </a>
                         {% endif %}
                         
-                        {% if user.can_manage_service or user.role == 'complaint_department' or user.role == 'admin' or user.role == 'leader' or user == complaint.initiator %}
+                        {% if user.can_manage_service or user.role == 'complaint_department' or user.role == 'admin' or user.role == 'leader' or user.role == 'multi_city_leader' or user == complaint.initiator %}
                             <!-- Действия для СМ, ОР, админов, лидеров и инициатора -->
-                            {% if user == complaint.initiator or user.can_manage_service or user.role == 'admin' or user.role == 'leader' %}
+                            {% if user == complaint.initiator or user.can_manage_service or user.role == 'admin' or user.role == 'leader' or user.role == 'multi_city_leader' %}
                             <a href="{% url 'projects:complaint_edit' complaint.id %}" class="block w-full px-4 py-2 bg-white text-center text-gray-700 border border-gray-300 rounded-xl hover:bg-gray-50 transition-colors">
                                 <svg class="h-5 w-5 inline mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5h2m-1 0v14m8-7H4"/>
@@ -486,7 +486,7 @@
                             {% endif %}
                         {% endif %}
                         
-                        {% if user.role == 'complaint_department' or user.role == 'admin' or user.role == 'leader' %}
+                        {% if user.role == 'complaint_department' or user.role == 'admin' or user.role == 'leader' or user.role == 'multi_city_leader' %}
                             <!-- Действия для ОР -->
                             {% if complaint.complaint_type == 'factory' and complaint.status in 'sent,factory_response_overdue,factory_dispute' %}
                             <div class="p-4 border-2 border-orange-300 rounded-xl bg-gradient-to-br from-orange-50 to-amber-50 mb-3">

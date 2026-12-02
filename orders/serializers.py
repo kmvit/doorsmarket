@@ -248,6 +248,14 @@ class DesignerSerializer(serializers.ModelSerializer):
         if user is not None and getattr(user, 'role', '') == 'admin':
             city = attrs.get('city')
             return city.id if city else (self.instance.city_id if self.instance else user_city_id(user))
+        if user is not None and user.role == 'multi_city_leader':
+            allowed = user.leadership_city_ids()
+            city = attrs.get('city')
+            if city and city.pk in allowed:
+                return city.pk
+            if not city and len(allowed) == 1:
+                return allowed[0]
+            raise serializers.ValidationError({'city': 'Выберите один из закреплённых городов.'})
         if user is not None and getattr(user, 'role', '') == 'group_leader':
             # Салоны группы бывают в разных городах: город берём переданный (салона
             # в заказе), но только из городов его салонов

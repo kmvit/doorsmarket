@@ -16,7 +16,7 @@ export const ROLE_DISPLAY: Record<string, string> = {
   manager: 'Менеджер',
   installer: 'Монтажник',
   complaint_department: 'Отдел рекламаций',
-  leader: 'Руководитель подразделения',
+  leader: 'Руководитель подразделения',  multi_city_leader: 'Руководитель нескольких подразделений',
   group_leader: 'Руководитель группы салонов',
 }
 

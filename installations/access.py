@@ -7,7 +7,7 @@ from orders.serializers import user_city_id
 from .models import Installation, InstallationVisit
 
 # Оформляет монтаж менеджер (и роли с его правами по заказам)
-CREATE_ROLES = frozenset({'manager', 'leader', 'group_leader', 'admin'})
+CREATE_ROLES = frozenset({'manager', 'leader', 'multi_city_leader', 'group_leader', 'admin'})
 # Список общий на город: смотрят и правят все пользователи города, кроме монтажников.
 # Отдел рекламаций с заказами не работает.
 LIST_ROLES = CREATE_ROLES | {'service_manager'}
@@ -89,6 +89,8 @@ def installations_for_user(user, *, include_complaint_work=False):
         return qs | work
     if user.role == INSTALLER_ROLE:
         return (qs.filter(visits__installers=user) | work).distinct()
+    if user.role == 'multi_city_leader':
+        return qs.filter(order__salon__city_id__in=user.leadership_city_ids()) | work
     if user.role == 'group_leader':
         return qs.filter(order__salon_id__in=user.managed_salon_ids()) | work
     if user.combines_service_roles:

@@ -77,12 +77,14 @@ class Role(models.TextChoices):
     COMPLAINT_DEPARTMENT = "complaint_department", "Отдел рекламаций"
     ADMIN = "admin", "Администратор"
     LEADER = "leader", "Руководитель подразделения"
+    MULTI_CITY_LEADER = "multi_city_leader", "Руководитель нескольких подразделений"
     GROUP_LEADER = "group_leader", "Руководитель группы салонов"
 
 
 # Роли с правами руководителя. Видимость у них разная: у руководителя
 # подразделения — весь город, у руководителя группы — его салоны.
-LEADER_ROLES = (Role.LEADER, Role.GROUP_LEADER)
+CITY_LEADER_ROLES = (Role.LEADER, Role.MULTI_CITY_LEADER)
+LEADER_ROLES = (*CITY_LEADER_ROLES, Role.GROUP_LEADER)
 
 
 class User(AbstractUser):
@@ -157,6 +159,18 @@ class User(AbstractUser):
     @property
     def can_assign_complaint_installer(self):
         return self.can_manage_service and not self.measurements_only
+
+    managed_cities = models.ManyToManyField(
+        City, blank=True, related_name='multi_city_leaders',
+        verbose_name='Города руководителя подразделений',
+    )
+
+    def leadership_city_ids(self):
+        if self.role == Role.MULTI_CITY_LEADER:
+            if not hasattr(self, '_leadership_city_ids'):
+                self._leadership_city_ids = list(self.managed_cities.values_list('pk', flat=True))
+            return self._leadership_city_ids
+        return [self.city_id] if self.city_id else []
 
     def managed_salon_ids(self):
         """Салоны руководителя группы (кешируется на объекте до конца запроса)."""

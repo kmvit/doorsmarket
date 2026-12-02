@@ -46,7 +46,7 @@ const RatingsReport = () => {
   }, [])
 
   useEffect(() => {
-    if (user?.role === 'admin') {
+    if ((user?.role === 'admin' || user?.role === 'multi_city_leader')) {
       apiClient.get('/cities/').then((r) => setCities(r.data.results || r.data)).catch(() => {})
     }
   }, [user?.role])
@@ -92,7 +92,7 @@ const RatingsReport = () => {
             {GROUPS.map((g) => <option key={g.value} value={g.value}>{g.label}</option>)}
           </select>
         </label>
-        {user?.role === 'admin' && (
+        {(user?.role === 'admin' || user?.role === 'multi_city_leader') && (
           <div>
             <label className="block text-xs font-medium text-gray-600 mb-1">Город</label>
             <MultiSelect

@@ -102,7 +102,7 @@ function ReportRows({ rows, label, compare, onDetails }: ReportRowsProps) {
 
 function ManagementReport() {
   const role = useAuthStore((state) => state.user?.role)
-  const allowed = role != null && ['admin', 'leader', 'group_leader', 'manager'].includes(role)
+  const allowed = role != null && ['admin', 'leader', 'multi_city_leader', 'group_leader', 'manager'].includes(role)
   const [filters, setFilters] = useState(defaultFilters)
   const [submitted, setSubmitted] = useState(filters)
   const [report, setReport] = useState<ManagementReportData | null>(null)

@@ -47,8 +47,8 @@ const OrderDetail = () => {
   const nextActionRef = useRef<NextActionBlockHandle>(null)
 
   const canEdit = hasManagerPermissions(user) || user?.role === 'admin'
-  const canManage = canEdit || (user?.role === 'leader' || user?.role === 'group_leader')
-  const canUploadAttachments = canEdit || canManageService(user) || (user?.role === 'leader' || user?.role === 'group_leader')
+  const canManage = canEdit || (user?.role === 'leader' || user?.role === 'multi_city_leader' || user?.role === 'group_leader')
+  const canUploadAttachments = canEdit || canManageService(user) || (user?.role === 'leader' || user?.role === 'multi_city_leader' || user?.role === 'group_leader')
   // «Неактуален» доступен с момента заявки: клиент может отказаться до того,
   // как СМ назначил дату и замер вообще появился.
   const irrelevantPending = Boolean(
@@ -57,10 +57,10 @@ const OrderDetail = () => {
   const canMarkIrrelevant = Boolean(
     measurementRequest && !measurementRequest.is_irrelevant && !irrelevantPending &&
     !measurement?.is_done &&
-    (canManageService(user) || ['admin', 'leader', 'group_leader'].includes(user?.role || '')),
+    (canManageService(user) || ['admin', 'leader', 'multi_city_leader', 'group_leader'].includes(user?.role || '')),
   )
   const canDecideIrrelevant = Boolean(
-    irrelevantPending && ['manager', 'admin', 'leader', 'group_leader'].includes(user?.role || ''),
+    irrelevantPending && ['manager', 'admin', 'leader', 'multi_city_leader', 'group_leader'].includes(user?.role || ''),
   )
   const [notifyingClient, setNotifyingClient] = useState(false)
   const [markingIrrelevant, setMarkingIrrelevant] = useState(false)
@@ -578,7 +578,7 @@ const OrderDetail = () => {
               </div>
             )}
           </dl>
-          {(user?.role === 'leader' || user?.role === 'group_leader') && (
+          {(user?.role === 'leader' || user?.role === 'multi_city_leader' || user?.role === 'group_leader') && (
             <OrderAssignmentForm key={order.id} order={order} onSaved={reloadOrder} />
           )}
         </div>
@@ -847,7 +847,7 @@ const OrderDetail = () => {
                   )}
                 </>
               ) : (
-                (canManageService(user) || ['admin', 'leader', 'group_leader'].includes(user?.role || '')) && (
+                (canManageService(user) || ['admin', 'leader', 'multi_city_leader', 'group_leader'].includes(user?.role || '')) && (
                   <button
                     onClick={() => setShowScheduleModal(true)}
                     className="px-3 py-1.5 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg"

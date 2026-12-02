@@ -315,11 +315,11 @@ export interface InstallationFilters {
 
 /** Список монтажей видят все роли модуля заказов, кроме монтажника */
 export const canSeeInstallations = (role?: string) =>
-  !!role && ['manager', 'service_manager', 'leader', 'group_leader', 'admin'].includes(role)
+  !!role && ['manager', 'service_manager', 'leader', 'multi_city_leader', 'group_leader', 'admin'].includes(role)
 
 /** Оформляет монтаж менеджер (и роли с его правами) */
 export const canCreateInstallation = (role?: string) =>
-  !!role && ['manager', 'leader', 'group_leader', 'admin'].includes(role)
+  !!role && ['manager', 'leader', 'multi_city_leader', 'group_leader', 'admin'].includes(role)
 
 export const formatDate = (value: string | null | undefined) =>
   value ? new Date(value).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'

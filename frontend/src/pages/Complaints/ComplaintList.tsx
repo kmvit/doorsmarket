@@ -129,13 +129,13 @@ const ComplaintList = () => {
       ]
       
       // Загружаем города только для админа и ОР
-      if (user?.role === 'admin' || user?.role === 'complaint_department') {
+      if (user?.role === 'admin' || user?.role === 'multi_city_leader' || user?.role === 'complaint_department') {
         promises.push(apiClient.get('/cities/').then(r => r.data))
       }
       
       const results = await Promise.all(promises)
       setReasons(results[0])
-      if (user?.role === 'admin' || user?.role === 'complaint_department') {
+      if (user?.role === 'admin' || user?.role === 'multi_city_leader' || user?.role === 'complaint_department') {
         setCities(results[1] || [])
       }
     } catch (error) {
@@ -397,7 +397,7 @@ const ComplaintList = () => {
             </div>
 
             {/* Фильтр по городу только для админа и ОР */}
-            {(user?.role === 'admin' || user?.role === 'complaint_department') && cities.length > 0 && (
+            {(user?.role === 'admin' || user?.role === 'multi_city_leader' || user?.role === 'complaint_department') && cities.length > 0 && (
               <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-2">Город</label>
