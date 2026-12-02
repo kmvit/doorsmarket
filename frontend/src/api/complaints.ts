@@ -548,6 +548,11 @@ export const complaintsAPI = {
   },
 
   // Парсинг PDF файла
+  findOrderById: async (id: number): Promise<import('../types/orders').Order | null> => {
+    const response = await apiClient.get('/complaints/find-order/', { params: { order_id: id } })
+    return response.data.find((order: import('../types/orders').Order) => order.id === id) ?? null
+  },
+
   parsePDF: async (file: File): Promise<import('../types/complaints').ParsedComplaintData> => {
     const formData = new FormData()
     formData.append('pdf_file', file)

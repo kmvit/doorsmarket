@@ -7,7 +7,7 @@ import { complaintsAPI } from '../../api/complaints'
 import { referencesAPI } from '../../api/references'
 import { ComplaintCreateData, ParsedComplaintData, ParsedProduct } from '../../types/complaints'
 import { ProductionSite, ComplaintReason } from '../../types/complaints'
-import { Order, AddonKind } from '../../types/orders'
+import { Order, OrderManager, AddonKind } from '../../types/orders'
 import { OPENING_TYPE_SHORT, ADDON_KIND_DISPLAY } from '../../types/orders'
 import { User } from '../../types/auth'
 import { useAuthStore } from '../../store/authStore'
@@ -31,7 +31,7 @@ const ComplaintCreate = () => {
   const { register, handleSubmit, control, formState: { errors }, watch, setValue } = useForm<ComplaintCreateData & { complaint_type?: string; installer_id?: number }>()
   const [productionSites, setProductionSites] = useState<ProductionSite[]>([])
   const [reasons, setReasons] = useState<ComplaintReason[]>([])
-  const [managers, setManagers] = useState<User[]>([])
+  const [managers, setManagers] = useState<(User | OrderManager)[]>([])
   const [installers, setInstallers] = useState<User[]>([])
   const [recipients, setRecipients] = useState<User[]>([])
   const [attachments, setAttachments] = useState<File[]>([])
@@ -166,8 +166,10 @@ const ComplaintCreate = () => {
             
             // Ищем менеджера, у которого имя совпадает (в любом порядке)
             const foundManager = managers.find(manager => {
-              const fullName = `${manager.first_name || ''} ${manager.last_name || ''}`.trim().toLowerCase()
-              const reverseName = `${manager.last_name || ''} ${manager.first_name || ''}`.trim().toLowerCase()
+              const fullName = ('first_name' in manager
+                ? `${manager.first_name || ''} ${manager.last_name || ''}` : manager.full_name).trim().toLowerCase()
+              const reverseName = ('first_name' in manager
+                ? `${manager.last_name || ''} ${manager.first_name || ''}` : manager.full_name).trim().toLowerCase()
               
               return fullName.includes(managerNameFromPDF) || 
                      managerNameFromPDF.includes(fullName) ||
@@ -177,7 +179,6 @@ const ComplaintCreate = () => {
             
             if (foundManager) {
               setValue('manager_id', foundManager.id)
-              console.log(`Найден менеджер: ${foundManager.first_name} ${foundManager.last_name} (ID: ${foundManager.id})`)
             } else {
               console.warn(`Менеджер "${parsedData.manager_name}" не найден в списке`)
             }
@@ -263,6 +264,10 @@ const ComplaintCreate = () => {
     if (order.client_name) setValue('client_name', order.client_name)
     if (order.contact_phone) setValue('contact_phone', normalizePhone(order.contact_phone))
     if (order.address) setValue('address', order.address)
+    setValue('contact_person', order.client_name)
+    setValue('manager_id', order.manager.id)
+    setManagers((current) => current.some((manager) => manager.id === order.manager.id)
+      ? current : [...current, order.manager])
     setSourceOrderId(order.id)
 
     // Позиции заказа → формат выбора (переиспользуем ProductSelectionDialog)
@@ -298,13 +303,16 @@ const ComplaintCreate = () => {
   useEffect(() => {
     const orderId = Number(searchParams.get('order'))
     const installationId = Number(searchParams.get('installation'))
-    if (!orderId || prefillDone.current) return
+    if (!orderId || isLoadingData || prefillDone.current) return
     prefillDone.current = true
     const prefill = async () => {
       try {
-        const order = (await complaintsAPI.findOrderByNumber(String(orderId))).find((o) => o.id === orderId)
+        const order = await complaintsAPI.findOrderById(orderId)
         if (order) handlePickOrder(order)
-      } catch { /* заказ выберут вручную */ }
+        else setError('Заказ не найден или недоступен. Выберите доступный заказ через поиск.')
+      } catch {
+        setError('Не удалось загрузить данные заказа. Обновите страницу или выберите заказ через поиск.')
+      }
       // Контакт монтажа — после заказа, чтобы телефон из заказа его не затёр
       if (installationId) {
         try {
@@ -316,7 +324,7 @@ const ComplaintCreate = () => {
     }
     prefill()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams])
+  }, [searchParams, isLoadingData])
 
   const removeAttachment = (index: number) => {
     setAttachments(prev => prev.filter((_, i) => i !== index))
@@ -647,10 +655,10 @@ const ComplaintCreate = () => {
                     <option value="">Выберите менеджера заказа</option>
                     {managers.map((manager) => (
                       <option key={manager.id} value={manager.id}>
-                        {manager.first_name && manager.last_name
-                          ? `${manager.first_name} ${manager.last_name}`
-                          : manager.username}
-                        {manager.city && ` (${manager.city.name})`}
+                        {'first_name' in manager
+                          ? `${manager.first_name} ${manager.last_name}`.trim() || manager.username
+                          : manager.full_name || manager.username}
+                        {'city' in manager && manager.city && ` (${manager.city.name})`}
                       </option>
                     ))}
                   </select>
@@ -1042,7 +1050,7 @@ const ComplaintCreate = () => {
               <div className="p-6 border-b border-gray-200">
                 <h2 className="text-2xl font-bold text-gray-900">Выберите изделия для добавления</h2>
                 <p className="text-sm text-gray-600 mt-1">
-                  Найдено изделий в PDF: {parsedProducts.length}. Выберите те, которые нужно добавить в рекламацию.
+                  Найдено позиций: {parsedProducts.length}. Выберите те, которые нужно добавить в рекламацию.
                 </p>
               </div>
               

@@ -585,14 +585,17 @@ class ComplaintViewSet(viewsets.ModelViewSet):
         from orders.serializers import OrderDetailSerializer
 
         query = (request.query_params.get('order_number') or '').strip()
-        if not query:
+        order_id = request.query_params.get('order_id')
+        if order_id is not None:
+            order_id = serializers.IntegerField(min_value=1).run_validation(order_id)
+        if not query and order_id is None:
             return Response(
                 {'detail': 'Укажите номер заказа (order_number).'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        lookup = Q(kp_number__icontains=query)
-        if query.isdigit():
+        lookup = Q(pk=order_id) if order_id is not None else Q(kp_number__icontains=query)
+        if order_id is None and query.isdigit():
             lookup = lookup | Q(id=int(query))
 
         orders = get_orders_queryset_for_user(request.user)

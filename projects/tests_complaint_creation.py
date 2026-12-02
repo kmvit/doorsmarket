@@ -170,3 +170,27 @@ class ComplaintCreationPermissionsTest(TestCase):
         self.assertEqual(complaint.status, ComplaintStatus.NEW)
         self.assertIsNone(complaint.installer_work_paid)
         self.assertEqual(complaint.attachments.get().attachment_type, 'commercial_offer')
+
+
+class ComplaintOrderLookupTest(TestCase):
+    def test_exact_order_lookup_keeps_scope_and_avoids_similar_kp_numbers(self):
+        from orders.models import Order, OrderItem
+
+        city = City.objects.create(name='Город')
+        salon = Salon.objects.create(name='Салон', city=city)
+        other_salon = Salon.objects.create(name='Другой салон', city=city)
+        manager = User.objects.create_user(username='order-manager', role='manager', salon=salon)
+        target = Order.objects.create(manager=manager, salon=salon, client_name='Клиент', kp_number='КП')
+        OrderItem.objects.create(order=target, opening_number=1, model_name='Дверь')
+        for number in range(11):
+            Order.objects.create(manager=manager, salon=salon, client_name='Другой', kp_number=f'{target.pk}-{number}')
+        hidden = Order.objects.create(manager=manager, salon=other_salon, client_name='Скрытый')
+
+        api = APIClient()
+        api.force_authenticate(manager)
+        response = api.get('/api/v1/complaints/find-order/', {'order_id': target.pk})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([order['id'] for order in response.data], [target.pk])
+        self.assertEqual(response.data[0]['items'][0]['model_name'], 'Дверь')
+        self.assertEqual(api.get('/api/v1/complaints/find-order/', {'order_id': hidden.pk}).data, [])
+        self.assertEqual(api.get('/api/v1/complaints/find-order/', {'order_id': 'invalid'}).status_code, 400)
