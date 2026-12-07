@@ -38,6 +38,7 @@ const dayInRange = (day: string, from: string, to: string) => day >= from && day
  * несколько, поэтому это подсказка, а не запрет.
  */
 const AssignModal = ({ installation, complaint, preset, onClose, onDone }: Props) => {
+  const allowDayOff = useAuthStore((state) => !complaint && canManageService(state.user))
   const setUser = useAuthStore((state) => state.setUser)
   useBodyScrollLock(true)
   // Запланированный монтаж правим (тот же выезд); частично завершённому — новый выезд
@@ -329,7 +330,7 @@ const AssignModal = ({ installation, complaint, preset, onClose, onDone }: Props
         <div className="flex justify-end gap-2 mt-4">
           <button type="button" onClick={onClose}
             className="px-4 py-2 text-sm rounded-xl border border-gray-300 text-gray-700 hover:bg-gray-50">Отмена</button>
-          <button type="button" onClick={save} disabled={isSaving || (!delegate && conflicts.some(v => v.block_id))}
+          <button type="button" onClick={save} disabled={isSaving || (!delegate && conflicts.some(v => v.block_id && !(allowDayOff && v.kind === 'day_off')))}
             className="px-5 py-2 text-sm font-medium text-white rounded-xl bg-primary-600 hover:bg-primary-700 disabled:opacity-50">
             {isSaving ? 'Сохранение…' : editing ? 'Сохранить' : 'Назначить'}
           </button>

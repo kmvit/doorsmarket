@@ -354,21 +354,23 @@ class InstallationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
         if not own and not comment:
             return _bad('Укажите причину занятости (до 500 символов).')
         start, end = data['date_from'], data['date_to']
-        services.check_calendar_blocks({installer_id: (start, end)})
-        visits = InstallationVisit.objects.filter(installers=installer_id, installation__complaint__isnull=True).exclude(
-            installation__status=InstallationStatus.IRRELEVANT,
-        ).filter(
-            Q(date_from__lte=end, date_to__gte=start) |
-            Q(previous_date_from__lte=end, previous_date_to__gte=start),
-        )
-        for visit in visits:
-            visit_start, visit_end = visit.dates_for(installer_id)
-            if visit_start <= end and start <= visit_end:
-                return _bad('На выбранные дни уже назначен монтаж.')
-            if (visit.previous_date_from and visit.previous_date_to
-                    and (not visit.installer_dates or visit.reschedule_requested_by_id == installer_id)
-                    and visit.previous_date_from <= end and start <= visit.previous_date_to):
-                return _bad('Сначала подтвердите перенос монтажа с выбранных дней.')
+        allow_overlap = not own and request.user.can_manage_service
+        services.check_calendar_blocks({installer_id: (start, end)}, allow_day_off=allow_overlap)
+        if not allow_overlap:
+            visits = InstallationVisit.objects.filter(installers=installer_id, installation__complaint__isnull=True).exclude(
+                installation__status=InstallationStatus.IRRELEVANT,
+            ).filter(
+                Q(date_from__lte=end, date_to__gte=start) |
+                Q(previous_date_from__lte=end, previous_date_to__gte=start),
+            )
+            for visit in visits:
+                visit_start, visit_end = visit.dates_for(installer_id)
+                if visit_start <= end and start <= visit_end:
+                    return _bad('На выбранные дни уже назначен монтаж.')
+                if (visit.previous_date_from and visit.previous_date_to
+                        and (not visit.installer_dates or visit.reschedule_requested_by_id == installer_id)
+                        and visit.previous_date_from <= end and start <= visit.previous_date_to):
+                    return _bad('Сначала подтвердите перенос монтажа с выбранных дней.')
         from .complaints import scheduled_complaints
         if scheduled_complaints([installer_id], start, end).exists():
             return _bad('На выбранные дни уже назначен выезд по рекламации.')

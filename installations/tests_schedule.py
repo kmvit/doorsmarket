@@ -308,17 +308,33 @@ class CalendarBlockTests(ScheduleTestBase):
             'date_to': '2026-11-11', 'comment': comment,
         }, format='json')
 
-    def test_personal_day_off_blocks_assignment_until_removed(self):
-        result = self.block(self.inst1, self.inst1)
+    def test_sm_can_combine_day_off_visit_and_other_work(self):
+        result = self.block(self.inst1, self.inst1, 'Отпуск')
         self.assertEqual(result.status_code, 201, result.data)
-        self.assertEqual(self.assign().status_code, 400)
+        self.assertEqual(self.assign().status_code, 200)
         self.assertEqual(self.block(self.inst2, self.inst1).status_code, 403)
-        self.assertEqual(self.block(self.sm, self.inst1, 'Выставка').status_code, 400)
+        self.assertEqual(self.block(self.sm, self.inst1, 'Выставка').status_code, 201)
+        rows = self.client_for(self.inst1).get('/api/v1/installations/schedule/', {
+            'date_from': '2026-11-10', 'date_to': '2026-11-11',
+        }).data
+        self.assertEqual(len(rows), 3)
+        self.assertCountEqual([(r['kind'], r['work_description']) for r in rows if r.get('block_id')],
+                              [('day_off', 'Отпуск'), ('other_work', 'Выставка')])
+        self.assertTrue(any(r['installation_id'] == self.inst.pk for r in rows))
+        self.assertEqual(self.block(self.sm, self.inst1, 'Повтор').status_code, 400)
         url = f"{self.url}{result.data['id']}/"
         self.assertEqual(self.client_for(self.inst2).delete(url).status_code, 404)
         self.assertEqual(self.client_for(self.inst1).delete(url).status_code, 204)
+
+    def test_sm_can_add_other_work_on_day_off_only(self):
+        self.assertEqual(self.block(self.inst1, self.inst1).status_code, 201)
+        self.assertEqual(self.block(self.sm, self.inst1, 'Выставка').status_code, 201)
+        self.assertEqual(self.assign().status_code, 400)
+
+    def test_only_sm_can_add_block_over_visit(self):
         self.assertEqual(self.assign().status_code, 200)
         self.assertEqual(self.block(self.inst1, self.inst1).status_code, 400)
+        self.assertEqual(self.block(self.sm, self.inst1, 'Выставка').status_code, 201)
 
     def test_manager_block_is_visible_and_scoped(self):
         self.assertEqual(self.block(self.manager, self.inst1, 'Выставка').status_code, 403)

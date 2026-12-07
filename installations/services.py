@@ -159,14 +159,17 @@ def _installer_names(installers):
     return ', '.join(f'{u.first_name} {u.last_name}'.strip() or u.username for u in installers)
 
 
-def check_calendar_blocks(periods):
+def check_calendar_blocks(periods, *, allow_day_off=False):
     # Создание отметок и назначение монтажей синхронизируются по монтажнику.
     list(get_user_model().objects.select_for_update().filter(pk__in=periods)
          .order_by('pk').values_list('pk', flat=True))
     for installer_id, (start, end) in periods.items():
-        block = InstallerCalendarBlock.objects.filter(
+        blocks = InstallerCalendarBlock.objects.filter(
             installer_id=installer_id, date_from__lte=end, date_to__gte=start,
-        ).first()
+        )
+        if allow_day_off:
+            blocks = blocks.exclude(kind=InstallerCalendarBlock.Kind.DAY_OFF)
+        block = blocks.first()
         if block:
             raise ValidationError({'detail': f'{block.get_kind_display()}: {_format_period(block.date_from, block.date_to)}.'})
 
@@ -182,7 +185,7 @@ def assign(inst, *, installers, periods, actor, individual_dates=False):
     from .models import InstallationVisit
 
     visit = inst.current_visit if inst.status == InstallationStatus.PLANNED else None
-    check_calendar_blocks(periods)
+    check_calendar_blocks(periods, allow_day_off=actor.can_manage_service)
     old_from = visit.date_from if visit else None
     old_installers = set(visit.installers.values_list('id', flat=True)) if visit else set()
     old_periods = {pk: visit.dates_for(pk) for pk in old_installers}
