@@ -25,6 +25,7 @@ class Command(BaseCommand):
             # Признанный неактуальным замер снят с работы — просрочки по нему
             # быть не может, и в «Не выполнен» он попадать не должен.
             request__is_irrelevant=False,
+            archived_irrelevant_at__isnull=True,
         ).select_related('request__order', 'service_manager')
 
         flagged = 0

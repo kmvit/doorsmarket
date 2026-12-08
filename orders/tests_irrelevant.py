@@ -108,6 +108,26 @@ class IrrelevantMeasurementTest(TestCase):
         self.assertNotIn(self.measurement.pk, self.folder_ids(self.manager_client, 'unscheduled'))
         self.assertIn(self.measurement.pk, self.folder_ids(self.manager_client, 'irrelevant'))
 
+    def test_manager_can_repeat_after_confirming_irrelevance(self):
+        repeat_url = f'/api/v1/measurements/{self.measurement.pk}/request_repeat/'
+        self.sm_client.post(self.url('mark_measurement_irrelevant'), {}, format='json')
+        self.assertEqual(self.manager_client.post(repeat_url).status_code, 400)
+        self.manager_client.post(self.url('confirm_measurement_irrelevant'), {}, format='json')
+        self.assertEqual(self.sm_client.post(repeat_url).status_code, 403)
+
+        response = self.manager_client.post(repeat_url, {}, format='json')
+        self.assertEqual(response.status_code, 200, response.data)
+        new = Measurement.objects.get(pk=response.data['id'])
+        self.assertEqual(new.previous_id, self.measurement.pk)
+        self.assertEqual(new.service_manager_id, self.sm.pk)
+        self.assertIsNone(new.measurement_date)
+        self.assertFalse(response.data['is_irrelevant'])
+        self.assertEqual(self.folder_ids(self.sm_client, 'unscheduled'), [new.pk])
+        self.assertEqual(self.folder_ids(self.manager_client, 'irrelevant'), [self.measurement.pk])
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.status, OrderStatus.MEASUREMENT_REQUESTED)
+        self.assertEqual(self.manager_client.post(repeat_url).status_code, 400)
+
     def test_confirmed_measurement_disappears_from_all_working_folders(self):
         self.sm_client.post(self.url('mark_measurement_irrelevant'), {}, format='json')
         self.manager_client.post(self.url('confirm_measurement_irrelevant'), {}, format='json')
@@ -271,6 +291,17 @@ class IrrelevantBeforeMeasurementTest(TestCase):
             '/api/v1/measurements/', {'folder': 'irrelevant', 'search': 'Кто-то другой'},
         )
         self.assertEqual(list(missing.data), [])
+
+    def test_manager_can_resubmit_confirmed_request_without_measurement(self):
+        url = self.url('resubmit_irrelevant_measurement_request')
+        self.sm_client.post(self.url('mark_measurement_irrelevant'), {}, format='json')
+        self.manager_client.post(self.url('confirm_measurement_irrelevant'), {}, format='json')
+        self.assertEqual(self.sm_client.post(url).status_code, 403)
+        response = self.manager_client.post(url)
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertFalse(response.data['is_irrelevant'])
+        self.assertEqual([row['order_id'] for row in self.pending_rows(self.sm_client)], [self.order.pk])
+        self.assertEqual(self.manager_client.post(url).status_code, 400)
 
     def test_kept_request_returns_to_list(self):
         self.sm_client.post(self.url('mark_measurement_irrelevant'), {}, format='json')

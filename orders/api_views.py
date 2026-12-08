@@ -523,7 +523,7 @@ MEASUREMENT_DAY_FOLDERS = frozenset({'today_measurement', 'tomorrow_measurement'
 def _orders_with_open_measurement_on(day):
     """Заказы, у которых невыполненный (текущий) замер назначен на этот день."""
     return Measurement.objects.filter(
-        is_done=False, measurement_date__date=day,
+        is_done=False, archived_irrelevant_at__isnull=True, measurement_date__date=day,
     ).values('request__order_id')
 
 
@@ -585,12 +585,7 @@ def apply_order_folder(qs, folder, own_flow=None):
     return qs
 
 
-def _reset_measurement_for_resubmit(mr):
-    """
-    Повторная подача заявки: снимаем неактуальность (если осталась) и сбрасываем
-    дату несостоявшегося выезда — замер снова попадает к СМ в «Назначить замер».
-    Уже введённые проёмы не трогаем.
-    """
+def _clear_measurement_irrelevance(mr):
     if mr.is_irrelevant or mr.irrelevant_requested_at:
         mr.irrelevant_requested_at = None
         mr.irrelevant_requested_by = None
@@ -602,8 +597,13 @@ def _reset_measurement_for_resubmit(mr):
             'irrelevant_requested_at', 'irrelevant_requested_by', 'irrelevant_reason',
             'is_irrelevant', 'irrelevant_confirmed_at', 'irrelevant_confirmed_by',
         ])
-    m = Measurement.objects.filter(request=mr, is_done=False).first()
-    if m and m.measurement_date:
+
+
+def _reset_measurement_for_resubmit(mr):
+    """Снимает неактуальность и сбрасывает дату текущего несостоявшегося выезда."""
+    _clear_measurement_irrelevance(mr)
+    m = mr.measurement
+    if m and not m.is_done and m.measurement_date:
         m.measurement_end = None
         m.measurement_date = None
         m.save(update_fields=['measurement_date', 'measurement_end', 'updated_at'])
@@ -1474,9 +1474,10 @@ class OrderViewSet(viewsets.ModelViewSet):
 
     def _measurement_request(self):
         order = self.get_object()
-        return order, MeasurementRequest.objects.filter(order=order).first()
+        return order, MeasurementRequest.objects.select_for_update().filter(order=order).first()
 
     @action(detail=True, methods=['post'], url_path='mark_measurement_irrelevant')
+    @transaction.atomic
     def mark_measurement_irrelevant(self, request, pk=None):
         """СМ помечает замер (или ещё не назначенную заявку) неактуальным."""
         if not request.user.can_manage_service and request.user.role not in ('admin', 'leader', 'multi_city_leader', 'group_leader'):
@@ -1522,6 +1523,7 @@ class OrderViewSet(viewsets.ModelViewSet):
         return Response(MeasurementRequestSerializer(mr, context={'request': request}).data)
 
     @action(detail=True, methods=['post'], url_path='confirm_measurement_irrelevant')
+    @transaction.atomic
     def confirm_measurement_irrelevant(self, request, pk=None):
         """Менеджер подтверждает: заявка уходит в «Неактуальные» и из работы пропадает."""
         if request.user.role not in ('manager', 'admin', 'leader', 'multi_city_leader', 'group_leader'):
@@ -1554,6 +1556,7 @@ class OrderViewSet(viewsets.ModelViewSet):
         return Response(MeasurementRequestSerializer(mr, context={'request': request}).data)
 
     @action(detail=True, methods=['post'], url_path='keep_measurement_relevant')
+    @transaction.atomic
     def keep_measurement_relevant(self, request, pk=None):
         """Менеджер оставляет замер актуальным: пометка снимается."""
         if request.user.role not in ('manager', 'admin', 'leader', 'multi_city_leader', 'group_leader'):
@@ -1589,6 +1592,25 @@ class OrderViewSet(viewsets.ModelViewSet):
             title=f'Замер по заказу #{order.id} остаётся в работе',
             body=comment or 'Менеджер не подтвердил неактуальность — замер нужно выполнить',
         )
+        return Response(MeasurementRequestSerializer(mr, context={'request': request}).data)
+
+    @action(detail=True, methods=['post'])
+    @transaction.atomic
+    def resubmit_irrelevant_measurement_request(self, request, pk=None):
+        """Возвращает в работу заявку, по которой замер ещё не создавался."""
+        if request.user.role not in ('manager', 'admin', 'leader', 'multi_city_leader', 'group_leader'):
+            raise PermissionDenied('Подать повторную заявку может только менеджер.')
+        order, mr = self._measurement_request()
+        if mr is None or not mr.is_irrelevant or mr.measurement is not None:
+            raise ValidationError({'detail': 'Повторно подать можно только неактуальную заявку без замера.'})
+
+        _clear_measurement_irrelevance(mr)
+        description = 'Неактуальная заявка на замер подана повторно'
+        if measurement_moves_order_status(order):
+            order.change_status(OrderStatus.MEASUREMENT_REQUESTED, actor=request.user, description=description)
+        else:
+            order.log_activity(ActivityKind.MEASUREMENT_REQUESTED, actor=request.user, description=description)
+        order.touch_activity(ActivityKind.MEASUREMENT_REQUESTED)
         return Response(MeasurementRequestSerializer(mr, context={'request': request}).data)
 
     # ---------- красивое КП ----------
@@ -1981,8 +2003,8 @@ def apply_measurement_folder(qs, folder, user):
     папках им делать нечего, но и удалять их нельзя — по ним остаётся история.
     """
     if folder == 'irrelevant':
-        return qs.filter(request__is_irrelevant=True)
-    qs = exclude_parked_measurements(qs.exclude(request__is_irrelevant=True))
+        return qs.filter(Q(request__is_irrelevant=True) | Q(archived_irrelevant_at__isnull=False))
+    qs = exclude_parked_measurements(qs.filter(request__is_irrelevant=False, archived_irrelevant_at__isnull=True))
     if folder == 'unscheduled':
         return qs.filter(measurement_date__isnull=True, is_done=False)
     if folder == 'scheduled':
@@ -2094,7 +2116,7 @@ class MeasurementViewSet(viewsets.ModelViewSet):
         # убираем их здесь. В get_queryset этого делать нельзя — тогда
         # у карточки самого неактуального замера отвалится открытие.
         if folder != 'irrelevant':
-            qs = exclude_parked_measurements(qs.exclude(request__is_irrelevant=True))
+            qs = exclude_parked_measurements(qs.filter(request__is_irrelevant=False, archived_irrelevant_at__isnull=True))
         ctx = self.get_serializer_context()
         rows = MeasurementListSerializer(qs, many=True, context=ctx).data
 
@@ -2218,6 +2240,8 @@ class MeasurementViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'])
     def schedule(self, request, pk=None):
         m = self.get_object()
+        if m.is_irrelevant:
+            raise ValidationError({'detail': 'Замер признан неактуальным. Назначьте повторный замер.'})
         schedule = MeasurementScheduleSerializer(data=request.data)
         schedule.is_valid(raise_exception=True)
         date = schedule.validated_data.get('measurement_date')
@@ -2437,8 +2461,9 @@ class MeasurementViewSet(viewsets.ModelViewSet):
         order.save()
         return Response(MeasurementSerializer(m, context={'request': request}).data)
 
-    # ---- Повторный замер (менеджер возвращает выполненный замер СМ) ----
+    # ---- Повторный замер после выполнения или подтверждения неактуальности ----
     @action(detail=True, methods=['post'], url_path='request_repeat')
+    @transaction.atomic
     def request_repeat(self, request, pk=None):
         """
         POST /measurements/{id}/request_repeat/
@@ -2455,12 +2480,13 @@ class MeasurementViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_403_FORBIDDEN,
             )
         prev = self.get_object()
-        if not prev.is_done:
+        mr = MeasurementRequest.objects.select_for_update().get(pk=prev.request_id)
+        if not prev.is_done and not mr.is_irrelevant:
             return Response(
                 {'detail': 'Замер ещё не выполнен — повторный замер назначать не из чего.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        current = prev.request.measurement
+        current = mr.measurement
         if current is not None and current.id != prev.id:
             return Response(
                 {'detail': f'По заказу уже есть более новый замер №{current.id} — '
@@ -2468,6 +2494,11 @@ class MeasurementViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         reason = (request.data.get('reason') or '').strip()[:500]
+        if mr.is_irrelevant:
+            prev.archived_irrelevant_at = mr.irrelevant_confirmed_at or timezone.now()
+            prev.save(update_fields=['archived_irrelevant_at'])
+            _clear_measurement_irrelevance(mr)
+        prev.request = mr
         m = prev.make_repeat(reason=reason)
 
         order = m.request.order

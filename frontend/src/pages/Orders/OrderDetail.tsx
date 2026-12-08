@@ -170,14 +170,16 @@ const OrderDetail = () => {
   // Повторный замер: создаётся новый замер (копия этого) тому же СМ, прежний
   // остаётся; заказ снова в «Заявка на замер»
   const handleRequestRepeat = async () => {
-    if (!measurement || requestingRepeat) return
-    if (!window.confirm(
-      'Назначить повторный замер? Будет создан новый замер с данными этого — он попадёт сервис-менеджеру в «Назначить замер». Этот замер сохранится.',
-    )) return
-    const reason = window.prompt('Причина повторного замера (необязательно):', '') ?? ''
+    if (!order || requestingRepeat || (!measurement && !measurementRequest?.is_irrelevant)) return
+    const confirmation = measurement
+      ? 'Назначить повторный замер? Будет создан новый замер с данными этого — он попадёт сервис-менеджеру в «Назначить замер». Этот замер сохранится.'
+      : 'Подать заявку на замер повторно? Она вернётся в «Назначить замер».'
+    if (!window.confirm(confirmation)) return
+    const reason = measurement ? (window.prompt('Причина повторного замера (необязательно):', '') ?? '') : ''
     setRequestingRepeat(true)
     try {
-      await measurementsAPI.requestRepeat(measurement.id, reason.trim())
+      if (measurement) await measurementsAPI.requestRepeat(measurement.id, reason.trim())
+      else await measurementsAPI.resubmitIrrelevantRequest(order.id)
       await reloadOrder()
     } catch (err: any) {
       alert(err?.response?.data?.detail || 'Не удалось назначить повторный замер')
@@ -836,7 +838,7 @@ const OrderDetail = () => {
                     Открыть замер →
                   </Link>
                   {/* Перенос даты уже назначенного, но ещё не выполненного замера */}
-                  {!measurement.is_done && (canManage || canManageService(user)) && (
+                  {!measurement.is_done && !measurementRequest.is_irrelevant && (canManage || canManageService(user)) && (
                     <button
                       onClick={() => setShowScheduleModal(true)}
                       className="px-3 py-1.5 text-sm font-medium text-blue-700 bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded-lg"
@@ -847,7 +849,7 @@ const OrderDetail = () => {
                   )}
                 </>
               ) : (
-                (canManageService(user) || ['admin', 'leader', 'multi_city_leader', 'group_leader'].includes(user?.role || '')) && (
+                !measurementRequest.is_irrelevant && (canManageService(user) || ['admin', 'leader', 'multi_city_leader', 'group_leader'].includes(user?.role || '')) && (
                   <button
                     onClick={() => setShowScheduleModal(true)}
                     className="px-3 py-1.5 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
@@ -895,7 +897,7 @@ const OrderDetail = () => {
                   ✓ Замер обработан
                 </button>
               )}
-              {measurement && measurement.is_done && canManage && (
+              {(measurement?.is_done || measurementRequest.is_irrelevant) && canManage && (
                 <button
                   onClick={handleRequestRepeat}
                   disabled={requestingRepeat}

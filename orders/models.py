@@ -965,10 +965,13 @@ class Measurement(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
 
-    # Неактуальность хранится на заявке: отказаться могут до появления замера.
+    # При повторной подаче подтверждение остаётся у прежнего замера.
+    archived_irrelevant_at = models.DateTimeField(null=True, blank=True)
+
+    # Текущую заявку можно признать неактуальной ещё до появления замера.
     @property
     def is_irrelevant(self):
-        return self.request.is_irrelevant
+        return self.archived_irrelevant_at is not None or self.request.is_irrelevant
 
     @property
     def irrelevant_requested_at(self):
@@ -980,7 +983,7 @@ class Measurement(models.Model):
 
     @property
     def irrelevant_confirmed_at(self):
-        return self.request.irrelevant_confirmed_at
+        return self.archived_irrelevant_at or self.request.irrelevant_confirmed_at
 
     class Meta:
         constraints = [
@@ -1005,7 +1008,7 @@ class Measurement(models.Model):
         'id', 'previous', 'measurement_date', 'measurement_end', 'signature_photo', 'client_access_token',
         'short_code', 'is_draft', 'draft_saved_at', 'is_done', 'done_at', 'is_processed',
         'processed_at', 'updated_after_done_at', 'repeat_count', 'repeat_requested_at',
-        'repeat_reason', 'created_at', 'updated_at',
+        'repeat_reason', 'archived_irrelevant_at', 'created_at', 'updated_at',
     }
 
     def make_repeat(self, reason=''):

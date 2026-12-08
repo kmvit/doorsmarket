@@ -385,6 +385,11 @@ export const measurementsAPI = {
     return requestWithQueue('POST', `/measurements/${id}/request_repeat/`, { reason: reason || '' })
   },
 
+  resubmitIrrelevantRequest: async (orderId: number): Promise<MeasurementRequest> => {
+    const response = await apiClient.post(`/orders/${orderId}/resubmit_irrelevant_measurement_request/`)
+    return response.data
+  },
+
   // «Неактуален»: действия висят на заказе, а не на замере — клиент может
   // отказаться ещё до того, как СМ назначил дату и замер появился.
   // Пометка идёт через очередь синхронизации: СМ жмёт кнопку на объекте,

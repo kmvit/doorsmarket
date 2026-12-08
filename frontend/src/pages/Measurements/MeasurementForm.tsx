@@ -84,7 +84,7 @@ const MeasurementForm = () => {
   // или доснимает пропущенный проём уже после закрытия замера. Граница —
   // обработка менеджером: после неё размеры перенесены в заказ, и правки идут
   // только через повторный замер.
-  const canEditOpenings = !m?.is_processed && (
+  const canEditOpenings = !m?.is_processed && !m?.is_irrelevant && (
     canManageService(user) || user?.role === 'admin' || (user?.role === 'leader' || user?.role === 'multi_city_leader' || user?.role === 'group_leader')
   )
   // Закрыть замер можно только один раз — кнопка живёт до «выполнен».
@@ -104,7 +104,7 @@ const MeasurementForm = () => {
     && (hasManagerPermissions(user) || user?.role === 'admin')
   // Повторный замер назначает менеджер (тот же список ролей, что проверяет сервер)
   const canRequestRepeat = Boolean(
-    m?.is_done && !supersededBy && ['manager', 'admin', 'leader', 'multi_city_leader', 'group_leader'].includes(user?.role || ''),
+    (m?.is_done || m?.is_irrelevant) && !supersededBy && ['manager', 'admin', 'leader', 'multi_city_leader', 'group_leader'].includes(user?.role || ''),
   )
   // «Неактуален»: помечает СМ, решает менеджер. Пока решения нет, замер
   // остаётся в работе — поэтому пометка это заявка, а не факт.
@@ -112,7 +112,7 @@ const MeasurementForm = () => {
   // Пока решения менеджера нет, кнопку прячем: повторное нажатие только
   // ещё раз дёрнет менеджера, состояние объясняет бейдж.
   const canMarkIrrelevant = Boolean(
-    !m?.is_done && !m?.is_irrelevant && !irrelevantPending &&
+    !supersededBy && !m?.is_done && !m?.is_irrelevant && !irrelevantPending &&
     (canManageService(user) || ['admin', 'leader', 'multi_city_leader', 'group_leader'].includes(user?.role || '')),
   )
   const canDecideIrrelevant = Boolean(
