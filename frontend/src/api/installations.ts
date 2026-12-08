@@ -69,9 +69,11 @@ export const installationsAPI = {
     orderId: number,
     fields: InstallationFields,
     files: Partial<Record<InstallationFileKind, File[]>>,
+    confirmAdditional = false,
   ): Promise<Installation> => {
     const form = new FormData()
     form.append('order', String(orderId))
+    if (confirmAdditional) form.append('confirm_additional', 'true')
     form.append('address', fields.address)
     form.append('is_paid', fields.is_paid ? 'true' : 'false')
     form.append('work_description', fields.work_description)

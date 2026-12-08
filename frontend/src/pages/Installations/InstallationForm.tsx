@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { isAxiosError } from 'axios'
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { installationsAPI, apiErrorText } from '../../api/installations'
 import {
@@ -23,6 +24,7 @@ const EMPTY: InstallationFields = {
 const OPTIONAL_KINDS: InstallationFileKind[] = ['drawings', 'extra', 'photo', 'video']
 
 const inputClass = 'w-full rounded-lg border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500'
+const additionalInstallationPrompt = 'Монтаж уже создан. Создать ещё один?'
 const labelClass = 'block text-sm font-medium text-gray-700 mb-1'
 
 /** Оформление монтажа (/orders/installations/new?order=ID) и правка (/orders/installations/:id/edit) */
@@ -115,6 +117,7 @@ const InstallationForm = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (isSaving) return
     setError(null)
     if (!paidAnswer) {
       setError('Укажите, оплачен монтаж или нет')
@@ -134,10 +137,21 @@ const InstallationForm = () => {
     const payload = { ...fields, address: address.trim(), is_paid: paidAnswer === 'yes' }
     setIsSaving(true)
     try {
-      const inst = isEdit
-        ? await installationsAPI.update(Number(id), payload)
-        : await installationsAPI.create(orderId!, payload, files)
-      navigate(`/orders/installations/${inst.id}`, { replace: true })
+      if (isEdit) {
+        const inst = await installationsAPI.update(Number(id), payload)
+        navigate(`/orders/installations/${inst.id}`, { replace: true })
+      } else if (orderId) {
+        const hasInstallation = Boolean(header?.count)
+        if (hasInstallation && !window.confirm(additionalInstallationPrompt)) return
+        const inst = await installationsAPI.create(orderId, payload, files, hasInstallation).catch((err: unknown) => {
+          if (!isAxiosError(err) || err.response?.status !== 409 ||
+              err.response.data?.code !== 'installation_already_exists') throw err
+          // Монтаж мог появиться, пока форма оставалась открытой.
+          if (!window.confirm(additionalInstallationPrompt)) return null
+          return installationsAPI.create(orderId, payload, files, true)
+        })
+        if (inst) navigate(`/orders/installations/${inst.id}`, { replace: true })
+      }
     } catch (err) {
       setError(apiErrorText(err, 'Не удалось сохранить монтаж'))
     } finally {
@@ -199,7 +213,7 @@ const InstallationForm = () => {
       )}
       {!isEdit && header && header.count > 0 && (
         <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">
-          По этому заказу уже оформлено монтажей: {header.count}. Будет создан ещё один.
+          По этому заказу уже оформлено монтажей: {header.count}.
         </div>
       )}
 

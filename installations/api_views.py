@@ -113,11 +113,14 @@ def _bool_param(value):
     return None
 
 
-def _order_for(user, order_id):
+def _order_for(user, order_id, *, lock=False):
     """Заказ, по которому пользователь может оформить монтаж, или None."""
     if not str(order_id or '').isdigit():
         return None
-    return get_orders_queryset_for_user(user).filter(id=order_id).first()
+    qs = get_orders_queryset_for_user(user).filter(id=order_id)
+    if lock:
+        qs = qs.select_for_update(of=('self',))
+    return qs.first()
 
 
 class InstallationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
@@ -185,7 +188,7 @@ class InstallationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
     def create(self, request, *args, **kwargs):
         if request.user.role not in CREATE_ROLES:
             return Response({'detail': 'Монтаж оформляет менеджер.'}, status=status.HTTP_403_FORBIDDEN)
-        order = _order_for(request.user, request.data.get('order'))
+        order = _order_for(request.user, request.data.get('order'), lock='repeat_from' not in request.data)
         if order is None:
             return Response({'order': ['Заказ не найден.']}, status=status.HTTP_400_BAD_REQUEST)
         if 'repeat_from' in request.data:
@@ -212,6 +215,12 @@ class InstallationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
             return Response(
                 {'files': [f'Приложите: {", ".join(missing)}.']},
                 status=status.HTTP_400_BAD_REQUEST,
+            )
+        confirmed = _bool_param(str(request.data.get('confirm_additional')).lower())
+        if not confirmed and order.installations.filter(complaint__isnull=True).exists():
+            return Response(
+                {'code': 'installation_already_exists', 'detail': 'Монтаж уже создан. Создать ещё один?'},
+                status=status.HTTP_409_CONFLICT,
             )
         order.address = address
         order.save(update_fields=['address', 'updated_at'])

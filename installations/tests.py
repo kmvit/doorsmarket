@@ -151,9 +151,21 @@ class CreateInstallationTest(InstallationTestBase):
         self.assertEqual(response.status_code, 400)
         self.assertFalse(other.installations.exists())
 
-    def test_several_installations_per_order(self):
-        self.assertEqual(self.create().status_code, 201)
-        self.assertEqual(self.create().status_code, 201)
+    def test_additional_installation_requires_confirmation(self):
+        first = self.create()
+        self.assertEqual(first.status_code, 201, first.data)
+
+        for confirmation in (None, 'false'):
+            response = self.create(confirm_additional=confirmation, address='Другой адрес')
+            self.assertEqual(response.status_code, 409, response.data)
+            self.assertEqual(response.data['code'], 'installation_already_exists')
+        self.assertEqual(self.order.installations.count(), 1)
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.address, 'ул. Баумана, 1')
+
+        second = self.create(confirm_additional='true')
+        self.assertEqual(second.status_code, 201, second.data)
+        self.assertNotEqual(second.data['id'], first.data['id'])
         self.assertEqual(self.order.installations.count(), 2)
 
     def test_service_manager_and_installer_cannot_create(self):
