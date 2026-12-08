@@ -21,11 +21,17 @@ const COMPLAINT_STATUS_OPTIONS: { value: ComplaintStatus; label: string }[] = [
   { value: 'on_warehouse', label: 'На складе' },
   { value: 'shipping_planned', label: 'Отгрузка запланирована' },
   { value: 'shipping_overdue', label: 'Отгрузка просрочена' },
+  { value: 'waiting_installer_date', label: 'Ожидает дату от монтажника' },
+  { value: 'needs_planning', label: 'Нужно запланировать' },
   { value: 'installation_planned', label: 'Монтаж запланирован' },
   { value: 'installer_not_planned', label: 'Монтажник не запланировал' },
   { value: 'installer_overdue', label: 'Просрочена монтажником' },
   { value: 'both_planned', label: 'Отгрузка и монтаж запланированы' },
+  { value: 'sent', label: 'Отправлена' },
+  { value: 'factory_dispute', label: 'Спор с фабрикой' },
   { value: 'factory_response_overdue', label: 'Ответ фабрики просрочен' },
+  { value: 'factory_approved', label: 'Ответ получен' },
+  { value: 'factory_rejected', label: 'Отказ' },
   { value: 'production_review', label: 'На рассмотрении у производства' },
   { value: 'sm_response_overdue', label: 'СМ просрочил ответ' },
   { value: 'moscow_service', label: 'Сервисная заявка Москва' },
@@ -34,6 +40,7 @@ const COMPLAINT_STATUS_OPTIONS: { value: ComplaintStatus; label: string }[] = [
   { value: 'completed', label: 'Выполнена' },
   { value: 'resolved', label: 'Решена' },
   { value: 'closed', label: 'Закрыта' },
+  { value: 'rejected', label: 'Отклонена' },
 ]
 
 const ComplaintList = () => {
@@ -343,8 +350,8 @@ const ComplaintList = () => {
           ) : null}
         </div>
 
-        {/* Фильтры и поиск */}
-        <div className="bg-white/80 backdrop-blur-sm rounded-3xl shadow-2xl p-6 mb-6 border border-gray-100">
+        {/* Выпадающие фильтры должны быть выше таблицы с backdrop-blur. */}
+        <div className="relative z-10 bg-white/80 backdrop-blur-sm rounded-3xl shadow-2xl p-6 mb-6 border border-gray-100">
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-lg font-semibold text-gray-900">Фильтры</h3>
             <Button
@@ -369,7 +376,7 @@ const ComplaintList = () => {
                   className="w-full px-4 py-2 border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary-500"
                 />
               </div>
-              <div>
+              <div className="min-w-0">
                 <label className="block text-sm font-medium text-gray-700 mb-2">Статус</label>
                 <MultiSelect
                   options={COMPLAINT_STATUS_OPTIONS}
