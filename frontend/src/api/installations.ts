@@ -1,5 +1,5 @@
 import apiClient, { LONG_TIMEOUT, publicApiClient } from './client'
-import { withOfflineFallback } from '../services/offline'
+import { db, withOfflineFallback } from '../services/offline'
 import { requestWithQueue } from '../services/sync'
 import {
   Installation, InstallationEvent, InstallationFields, InstallationFile, InstallationFileKind,
@@ -95,6 +95,20 @@ export const installationsAPI = {
 
   update: async (id: number, fields: Partial<InstallationFields>): Promise<Installation> =>
     (await apiClient.patch(`/installations/${id}/`, fields)).data,
+
+  delete: async (id: number): Promise<void> => {
+    await apiClient.delete(`/installations/${id}/`)
+    try {
+      await db.transaction('rw', db.cachedData, async () => {
+        await db.cachedData.where('key').anyOf(`installation_detail_${id}`, `installation_events_${id}`).delete()
+        await db.cachedData.where('key').startsWith('installations_list_').modify((entry) => {
+          if (Array.isArray(entry.data)) entry.data = entry.data.filter((item: Installation) => item.id !== id)
+        })
+      })
+    } catch (error) {
+      console.warn('Не удалось обновить офлайн-копию после удаления монтажа', error)
+    }
+  },
 
   uploadFile: async (installationId: number, kind: InstallationFileKind, file: File): Promise<InstallationFile> => {
     const form = new FormData()

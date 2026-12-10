@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { installationsAPI, apiErrorText } from '../../api/installations'
 import { Installation, INSTALLATION_STATUS_COLOR, formatDate, formatVisitAssignments } from '../../types/installations'
+import InstallationManagementActions from './InstallationManagementActions'
 
 interface Props {
   orderId: number
@@ -32,19 +33,6 @@ const OrderInstallationsBlock = ({ orderId, orderStatus, notNeededAt, canCreate,
       onChanged?.()
     } catch (err) {
       alert(apiErrorText(err, 'Не удалось сохранить'))
-    } finally {
-      setIsSaving(false)
-    }
-  }
-
-  const repeat = async (id: number) => {
-    setIsSaving(true)
-    try {
-      const updated = await installationsAPI.action(id, 'repeat')
-      setItems((previous) => previous?.map((item) => item.id === id ? updated : item) ?? null)
-      onChanged?.()
-    } catch (err) {
-      alert(apiErrorText(err, 'Не удалось вернуть монтаж на назначение'))
     } finally {
       setIsSaving(false)
     }
@@ -125,12 +113,15 @@ const OrderInstallationsBlock = ({ orderId, orderStatus, notNeededAt, canCreate,
                 </span>
                 <span className="text-sm text-gray-600 truncate w-full sm:w-auto">{it.work_description}</span>
               </Link>
-              {canCreate && it.status === 'partially_done' && (
-                <button type="button" disabled={isSaving} onClick={() => repeat(it.id)}
-                  className="inline-block mt-2 text-sm font-medium text-primary-700 hover:underline disabled:opacity-50">
-                  Оформить повторный монтаж
-                </button>
-              )}
+              <InstallationManagementActions installation={it} canRepeat={canCreate && it.status === 'partially_done'}
+                onRepeated={(updated) => {
+                  setItems((previous) => previous?.map((item) => item.id === it.id ? updated : item) ?? null)
+                  onChanged?.()
+                }}
+                onDeleted={() => {
+                  setItems((previous) => previous?.filter((item) => item.id !== it.id) ?? null)
+                  onChanged?.()
+                }} />
             </li>
           ))}
         </ul>

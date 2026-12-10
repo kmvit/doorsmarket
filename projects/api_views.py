@@ -824,9 +824,10 @@ class ComplaintViewSet(viewsets.ModelViewSet):
         return Response(serializer.data)
 
     @action(detail=True, methods=['post'])
+    @transaction.atomic
     def request_reorder(self, request, pk=None):
         """Монтажник запрашивает перезаказ товара — рекламация возвращается СМ."""
-        complaint = self.get_object()
+        complaint = Complaint.objects.select_for_update().get(pk=self.get_object().pk)
         user = request.user
 
         if user.role != 'installer' or complaint.installer_assigned != user:
@@ -835,9 +836,11 @@ class ComplaintViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_403_FORBIDDEN
             )
 
-        if complaint.status not in ('installation_planned', 'both_planned'):
+        if complaint.status not in (
+            ComplaintStatus.INSTALLATION_PLANNED, ComplaintStatus.BOTH_PLANNED, ComplaintStatus.INSTALLER_OVERDUE,
+        ):
             return Response(
-                {'error': 'Перезаказ доступен только когда монтаж запланирован'},
+                {'error': 'Перезаказ доступен для запланированного или просроченного монтажа'},
                 status=status.HTTP_400_BAD_REQUEST
             )
 

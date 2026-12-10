@@ -4,7 +4,7 @@ import { canPlanComplaintStatus } from '../../types/complaints'
 import { complaintsAPI } from '../../api/complaints'
 import type { Complaint } from '../../types/complaints'
 import { canManageService, hasManagerPermissions } from '../../types/auth'
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuthStore } from '../../store/authStore'
 import { installationsAPI } from '../../api/installations'
@@ -48,7 +48,10 @@ const InstallationList = () => {
   const [dateSort, setDateSort] = useState<SortDirection | null>(null)
   const [items, setItems] = useState<Installation[]>([])
   const [isLoading, setIsLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState('')
+  const [actionError, setActionError] = useState('')
+  const [revision, setRevision] = useState(0)
+  const reload = () => setRevision((value) => value + 1)
   const [viewing, setViewing] = useState<{ url: string; name: string } | null>(null)
   const [pickingOrder, setPickingOrder] = useState(false)
   const [assigningComplaint, setAssigningComplaint] = useState<Complaint | null>(null)
@@ -77,10 +80,14 @@ const InstallationList = () => {
   // Статусы, оплата и папки — отдельные фильтры обычных монтажей.
   const complaintsShown = (!folder || folder === 'to_assign') && !status.length && paid === ''
 
-  const load = useCallback(async () => {
+  useEffect(() => {
+    let active = true
     setIsLoading(true)
-    setError(null)
-    try {
+    setLoadError('')
+    setActionError('')
+    setItems([])
+    setComplaintRows([])
+    const timer = setTimeout(async () => {
       const filters = {
         search: search || undefined,
         status,
@@ -92,24 +99,26 @@ const InstallationList = () => {
         managers: byPeople ? people.managers : undefined,
         folder: folder || undefined,
       }
-      const [list, complaints] = await Promise.all([
-        complaintsOnly ? Promise.resolve([]) : installationsAPI.getList(filters),
-        complaintsShown
-          ? installationsAPI.getComplaintRows(filters).catch((err) => {
-              if (folder === 'to_assign') throw err
-              return []
-            })
-          : Promise.resolve([]),
+      const receive = async <T,>(request: Promise<T>, apply: (rows: T) => void, message: string) => {
+        try {
+          const result = await request
+          if (active) apply(result)
+        } catch {
+          if (active) setLoadError((previous) => previous ? previous + ' ' + message : message)
+        }
+      }
+      await Promise.all([
+        !complaintsOnly && receive(installationsAPI.getList(filters), setItems, 'Не удалось загрузить список монтажей.'),
+        complaintsShown && receive(installationsAPI.getComplaintRows(filters), setComplaintRows, 'Не удалось загрузить рекламационные монтажи.'),
       ])
-      setItems(list)
-      setComplaintRows(complaints)
-    } catch (err: any) {
-      setError(err.message || 'Ошибка загрузки монтажей')
-    } finally {
-      setIsLoading(false)
+      if (active) setIsLoading(false)
+    }, 300)
+    return () => {
+      active = false
+      clearTimeout(timer)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search, rawStatus, paid, mine, excludeClosed, rawPeople, byPeople, folder, irrelevantFolder, complaintsShown, complaintsOnly])
+  }, [search, rawStatus, paid, mine, excludeClosed, rawPeople, byPeople, folder, irrelevantFolder, complaintsShown, complaintsOnly, revision, user?.id])
 
   // Фильтры статуса/оплаты/папки относятся к обычным монтажам. Сбрасываем их,
   // чтобы режим «только рекламационные» всегда показывал ожидаемый результат.
@@ -133,11 +142,6 @@ const InstallationList = () => {
     next.delete('mine')
     setSearchParams(next)
   }
-
-  useEffect(() => {
-    const timer = setTimeout(load, 300)
-    return () => clearTimeout(timer)
-  }, [load])
 
   const th = 'px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider'
   const td = 'px-3 py-3 text-sm text-gray-700 align-top'
@@ -266,7 +270,7 @@ const InstallationList = () => {
             onClick={async e => {
               e.stopPropagation()
               try { setAssigningComplaint(await complaintsAPI.getDetail(c.id)) }
-              catch { setError('Не удалось загрузить рекламацию') }
+              catch { setActionError('Не удалось загрузить рекламацию') }
             }}>{c.needs_planning ? 'Назначить' : 'Изменить'}</button>
         )}
       </td>
@@ -314,11 +318,11 @@ const InstallationList = () => {
           <h1 className="text-2xl font-bold text-gray-900">
             {user?.role === 'installer' ? 'Мои монтажи' : 'Монтажи'}
           </h1>
-          <p className="text-sm text-gray-500 mt-1">
+          {!isLoading && !loadError && <p className="text-sm text-gray-500 mt-1">
             {complaintsOnly
               ? `Рекламационные монтажи: ${complaintRows.length}`
               : <>{items.length} монтаж(ей){complaintRows.length > 0 && `, ${complaintRows.length} по рекламациям`}</>}
-          </p>
+          </p>}
         </div>
         {canCreateInstallation(user?.role) && (
           <button
@@ -412,15 +416,18 @@ const InstallationList = () => {
         </label>}
       </div>
 
-      {error && (
-        <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl mb-4">{error}</div>
+      {(loadError || actionError) && (
+        <div role="alert" className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl mb-4">
+          {loadError} {actionError}
+          {loadError && <button type="button" onClick={reload} className="ml-2 underline">Повторить загрузку</button>}
+        </div>
       )}
 
-      {isLoading ? (
+      {isLoading && rows.length === 0 ? (
         <div className="flex justify-center items-center h-48">
           <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-primary-600" />
         </div>
-      ) : items.length === 0 && complaintRows.length === 0 ? (
+      ) : rows.length === 0 && loadError ? null : rows.length === 0 ? (
         <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-12 text-center">
           <div className="text-5xl mb-4">🛠️</div>
           <h2 className="text-lg font-semibold text-gray-900 mb-2">
@@ -465,12 +472,12 @@ const InstallationList = () => {
 
       {viewing && <FileViewer fileUrl={viewing.url} fileName={viewing.name} onClose={() => setViewing(null)} />}
       {assigningComplaint && <AssignModal complaint={assigningComplaint} onClose={() => setAssigningComplaint(null)}
-        onDone={() => { setAssigningComplaint(null); load() }} />}
+        onDone={() => { setAssigningComplaint(null); reload() }} />}
       {assigning && (
         <AssignModal
           installation={assigning}
           onClose={() => setAssigning(null)}
-          onDone={() => { setAssigning(null); load() }}
+          onDone={() => { setAssigning(null); reload() }}
         />
       )}
       {pickingOrder && (

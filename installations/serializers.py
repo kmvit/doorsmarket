@@ -111,7 +111,15 @@ class InstallerAssignmentSerializer(serializers.Serializer):
         return attrs
 
 
+class InstallationListFileSerializer(InstallationFileSerializer):
+    def get_file_size(self, obj):
+        # Таблица использует ссылки. Обращение за размером в S3 нужно только в карточке.
+        return ''
+
+
 class InstallationListSerializer(serializers.ModelSerializer):
+    repeat_requested_at = serializers.DateTimeField(read_only=True, default=None)
+    can_delete = serializers.BooleanField(read_only=True, default=False)
     status_display = serializers.CharField(source='get_status_display', read_only=True)
     client_name = serializers.CharField(source='work_source.client_name', read_only=True)
     address = serializers.CharField(source='work_source.address', read_only=True)
@@ -119,7 +127,7 @@ class InstallationListSerializer(serializers.ModelSerializer):
     salon_name = serializers.CharField(source='work_salon.name', read_only=True, default='')
     city_name = serializers.CharField(source='work_city.name', read_only=True, default='')
     manager_name = serializers.SerializerMethodField()
-    files = InstallationFileSerializer(many=True, read_only=True)
+    files = InstallationListFileSerializer(many=True, read_only=True)
     order_documents = serializers.SerializerMethodField()
     current_visit = serializers.SerializerMethodField()
     irrelevant_requested_by_name = serializers.SerializerMethodField()
@@ -134,7 +142,7 @@ class InstallationListSerializer(serializers.ModelSerializer):
             'contact_name', 'contact_phone',
             'work_description', 'collection_finish', 'planned_delivery_date', 'planned_delivery_date_end',
             'already_on_site', 'desired_date_comment',
-            'files', 'order_documents', 'rating_overall', 'created_at', 'updated_at',
+            'files', 'order_documents', 'rating_overall', 'created_at', 'updated_at', 'repeat_requested_at', 'can_delete',
         ]
 
     def get_rating_overall(self, obj):
@@ -171,6 +179,7 @@ class InstallationEventSerializer(serializers.ModelSerializer):
 
 
 class InstallationDetailSerializer(InstallationListSerializer):
+    files = InstallationFileSerializer(many=True, read_only=True)
     created_by_name = serializers.SerializerMethodField()
     order_status_display = serializers.CharField(source='order.get_status_display', read_only=True, default='')
     measurement_blank_required = serializers.SerializerMethodField()
@@ -285,6 +294,9 @@ class InstallationWriteSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({'is_paid': ['Укажите, оплачен монтаж или нет.']})
         if self.instance is None and not (attrs.get('address') or '').strip():
             raise serializers.ValidationError({'address': ['Укажите адрес монтажа.']})
+        delivery_fields = ('planned_delivery_date', 'planned_delivery_date_end', 'already_on_site')
+        if self.instance is not None and not any(field in attrs for field in delivery_fields):
+            return attrs
         delivery_date = attrs.get(
             'planned_delivery_date',
             self.instance.planned_delivery_date if self.instance else None,
@@ -297,14 +309,10 @@ class InstallationWriteSerializer(serializers.ModelSerializer):
             'already_on_site',
             self.instance.already_on_site if self.instance else False,
         )
-        delivery_choice_changed = (
-            self.instance is None or 'planned_delivery_date' in attrs
-            or 'planned_delivery_date_end' in attrs or 'already_on_site' in attrs
-        )
         if already_on_site:
             attrs['planned_delivery_date'] = None
             attrs['planned_delivery_date_end'] = None
-        elif delivery_choice_changed and not delivery_date:
+        elif not delivery_date:
             raise serializers.ValidationError({
                 'planned_delivery_date': ['Укажите дату доставки или отметьте, что заказ уже на объекте.'],
             })

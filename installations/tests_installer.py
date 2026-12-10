@@ -171,11 +171,14 @@ class CompleteTest(InstallerTestBase):
             self.assertEqual(reopened.data['id'], self.inst.pk)
             self.assertEqual(reopened.data['status'], InstallationStatus.NOT_PLANNED)
             self.assertFalse(reopened.data['can_repeat'])
+            self.assertTrue(reopened.data['repeat_requested_at'])
+            self.assertFalse(reopened.data['can_delete'])
 
         self.assertEqual(self.order.installations.count(), 1)
         self.assertEqual(self.inst.events.filter(kind=EventKind.STATUS_CHANGED, new_status=InstallationStatus.NOT_PLANNED).count(), 1)
         pending = service.get(list_url, {'folder': 'to_assign'}).data
         self.assertEqual([row['id'] for row in pending], [self.inst.pk])
+        self.assertEqual(pending[0]['repeat_requested_at'], reopened.data['repeat_requested_at'])
         self.assertEqual(service.get(list_url, {'folder': 'partially_done'}).data, [])
         counts = {row['folder']: row['count'] for row in service.get(counts_url).data}
         self.assertEqual((counts['partially_done'], counts['to_assign']), (0, 1))
@@ -187,6 +190,7 @@ class CompleteTest(InstallerTestBase):
         self.assertEqual(assigned.status_code, 200, assigned.data)
         self.assertEqual(assigned.data['id'], self.inst.pk)
         self.assertEqual(assigned.data['status'], InstallationStatus.PLANNED)
+        self.assertEqual(assigned.data['repeat_requested_at'], reopened.data['repeat_requested_at'])
         self.assertEqual(len(assigned.data['visits']), 2)
         self.assertNotEqual(assigned.data['current_visit']['id'], visit.pk)
         self.assertEqual(self.post(self.inst2, 'complete').status_code, 400)

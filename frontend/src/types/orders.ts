@@ -123,10 +123,10 @@ export const splitDoubleDoorWidth = (total?: number | null): string => {
 
 export const OPENING_TYPE_DISPLAY: Record<string, string> = {
   A: 'A — правое наружнее, лицо снаружи',
-  B: 'B — правое наружнее, лицо внутри',
+  B: 'B — правое внутреннее, лицо внутри',
   B_INVERSO: 'B Inverso — правое внутреннее, лицо снаружи',
   C: 'C — левое наружнее, лицо снаружи',
-  D: 'D — левое наружнее, лицо внутри',
+  D: 'D — левое внутреннее, лицо внутри',
   D_INVERSO: 'D Inverso — левое внутреннее, лицо снаружи',
   A_C: 'A+C',
   B_D: 'B+D',

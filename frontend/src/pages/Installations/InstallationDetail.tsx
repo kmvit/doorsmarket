@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAuthStore } from '../../store/authStore'
 import { installationsAPI, apiErrorText } from '../../api/installations'
 import {
@@ -12,7 +12,8 @@ import AssignModal from '../../components/installations/AssignModal'
 import InstallerWorkPanel from '../../components/installations/InstallerWorkPanel'
 import PaymentBlock from '../../components/installations/PaymentBlock'
 import RatingView from '../../components/installations/RatingView'
-import PhoneLink from '../../components/common/PhoneLink'
+import InstallationContact from '../../components/installations/InstallationContact'
+import InstallationManagementActions from '../../components/installations/InstallationManagementActions'
 import FileViewer from '../../components/common/FileViewer'
 
 const formatDateTime = (value: string) =>
@@ -20,6 +21,7 @@ const formatDateTime = (value: string) =>
 
 const InstallationDetail = () => {
   const { id } = useParams()
+  const navigate = useNavigate()
   const instId = Number(id)
   const [inst, setInst] = useState<Installation | null>(null)
   const [events, setEvents] = useState<InstallationEvent[]>([])
@@ -156,11 +158,12 @@ const InstallationDetail = () => {
             </span>
           </div>
         </div>
-        {inst.can_repeat && (
-          <button type="button" disabled={acting} onClick={() => run('repeat')} className="px-4 py-2 text-sm font-medium rounded-xl border border-primary-300 text-primary-700 hover:bg-primary-50 disabled:opacity-50">
-            Оформить повторный монтаж
-          </button>
-        )}
+        <InstallationManagementActions key={inst.id} installation={inst} canRepeat={!!inst.can_repeat}
+          onRepeated={(updated) => {
+            setInst(updated)
+            installationsAPI.getEvents(updated.id).then(setEvents).catch(() => {})
+          }}
+          onDeleted={() => navigate(`/orders/${inst.order}`, { replace: true })} />
         {editable && !isInstaller && (
           <Link
             to={`/orders/installations/${inst.id}/edit`}
@@ -281,10 +284,11 @@ const InstallationDetail = () => {
           {row('Клиент', inst.client_name)}
           {row('Адрес', inst.address)}
           {row('Контактное лицо', (
-            <>
-              {inst.contact_name || '—'}
-              {inst.contact_phone && <> · <PhoneLink phone={inst.contact_phone} /></>}
-            </>
+            <InstallationContact key={inst.id} installation={inst} editable={editable && sm}
+              onSaved={(updated) => {
+                setInst(updated)
+                installationsAPI.getEvents(updated.id).then(setEvents).catch(() => {})
+              }} />
           ))}
           {row('Менеджер', `${inst.manager_name} · ${inst.salon_name}`)}
           {row('Что нужно смонтировать', inst.work_description)}

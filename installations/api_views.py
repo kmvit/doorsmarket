@@ -9,12 +9,14 @@ from django.db.models import Q
 
 from marketingdoors.search import NumberAwareSearchFilter
 from orders.api_views import apply_people_filters, get_orders_queryset_for_user, requested_ids, requested_statuses
+from orders.models import ActivityKind
 
 from . import services
 from .complaint_work import current_assignment
 from . import sms
 from .access import (
     can_unassign_installation, CREATE_ROLES, INSTALLER_FILE_KINDS, INSTALLER_ROLE, READY_ROLES,
+    deletable_installations, with_management_info,
     can_schedule_installations, can_see_installations, installations_for_user, is_installer_of, manager_installations_scope,
 )
 from .models import (
@@ -149,7 +151,11 @@ class InstallationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
             'send_act_to_client', 'approve_act', 'reject_act', 'send_to_payment',
         }
         qs = installations_for_user(request.user, include_complaint_work=self.action in complaint_actions)
-        if self.action in ('assign', 'unassign', 'repeat', 'mark_irrelevant'):
+        if self.action in ('list', 'retrieve'):
+            qs = with_management_info(qs, request.user)
+        if self.action == 'destroy':
+            qs = manager_installations_scope(qs, request.user)
+        if self.action in ('assign', 'unassign', 'repeat', 'mark_irrelevant', 'destroy'):
             return qs.filter(order__isnull=False).select_for_update(of=('self', 'order'))
         if self.action != 'list':
             return qs
@@ -181,8 +187,24 @@ class InstallationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
 
     def _detail(self, inst):
         # Перечитываем с prefetch — в ответе пакет документов уже с новыми файлами
-        inst = installations_for_user(self.request.user, include_complaint_work=bool(inst.complaint_id)).get(pk=inst.pk)
+        qs = installations_for_user(self.request.user, include_complaint_work=bool(inst.complaint_id))
+        inst = with_management_info(qs, self.request.user).get(pk=inst.pk)
         return InstallationDetailSerializer(inst, context=self.get_serializer_context()).data
+
+    @transaction.atomic
+    def destroy(self, request, *args, **kwargs):
+        if request.user.role != 'manager':
+            return _forbidden('Удалять монтаж может менеджер заказа или его салона.')
+        inst = self.get_object()
+        if not deletable_installations(request.user).filter(pk=inst.pk).exists():
+            return Response({'detail': 'Удалить можно только открытый монтаж до первого назначения.'},
+                            status=status.HTTP_409_CONFLICT)
+        order, installation_id = inst.order, inst.pk
+        inst.delete()
+        order.log_activity(ActivityKind.UPDATED, actor=request.user, description=f'Удалён монтаж #{installation_id}',
+                           meta={'installation_id': installation_id})
+        services.sync_order_status(order, actor=request.user)
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
     @transaction.atomic
     def create(self, request, *args, **kwargs):

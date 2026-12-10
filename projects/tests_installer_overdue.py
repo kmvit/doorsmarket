@@ -69,6 +69,23 @@ class InstallerOverdueTest(TestCase):
         complaint.refresh_from_db()
         self.assertEqual(complaint.status, ComplaintStatus.INSTALLER_OVERDUE)
 
+    def test_assigned_installer_can_request_reorder_after_deadline(self, *_):
+        complaint = self._complaint('manager')
+        complaint.plan_installation_by_sm(self.installer, timezone.now() - timedelta(days=1))
+        self.assertEqual(self._status(complaint), ComplaintStatus.INSTALLER_OVERDUE)
+        url = f'/api/v1/complaints/{complaint.pk}/request_reorder/'
+        payload = {'comment': 'Нужна дополнительная створка'}
+        self.assertEqual(self.client.post(url, payload).status_code, 403)
+
+        self.client.force_authenticate(self.installer)
+        response = self.client.post(url, payload)
+        self.assertEqual(response.status_code, 200, response.data)
+        complaint.refresh_from_db()
+        self.assertEqual(complaint.status, ComplaintStatus.NEW)
+        self.assertIsNone(complaint.complaint_type)
+        self.assertEqual(self.client.post(url, payload).status_code, 400)
+        self.assertIn(payload['comment'], complaint.comments.get(author=self.installer).text)
+
     def test_overdue_filter_after_refresh_and_with_status_selection(self, *_):
         late = self._complaint('manager')
         late.plan_installation_by_sm(self.installer, timezone.now() - timedelta(days=1))

@@ -184,6 +184,8 @@ export interface Installation {
   status_display: string
   is_paid: boolean
   current_visit: InstallationVisit | null
+  repeat_requested_at?: string | null
+  can_delete?: boolean
   irrelevant_requested_at: string | null
   irrelevant_requested_by_name: string
   irrelevant_reason: string

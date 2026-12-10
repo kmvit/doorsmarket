@@ -433,6 +433,7 @@ const ComplaintDetail = () => {
     }
   }
 
+  const installationPlannedOrOverdue = ['installation_planned', 'both_planned', 'installer_overdue'].includes(currentComplaint.status)
   const canOpenPaidWork = currentComplaint.installer_work_paid
     && (canManageService(user) || (user?.role === 'installer' && currentComplaint.installer_assigned?.id === user.id))
   const activeWork = paidWork?.status === 'planned' || paidWork?.status === 'awaiting_signature'
@@ -1687,7 +1688,7 @@ const ComplaintDetail = () => {
                     )}
                     
                     {/* Отметить выполненным */}
-                    {!paidWork && ['installation_planned', 'both_planned', 'installer_overdue'].includes(currentComplaint.status) && (
+                    {!paidWork && installationPlannedOrOverdue && (
                       <Button
                         onClick={() => handleAction('complete')}
                         disabled={isProcessing}
@@ -1701,7 +1702,7 @@ const ComplaintDetail = () => {
                     )}
 
                     {/* Оформить товар на заказ (перезаказ) */}
-                    {['installation_planned', 'both_planned'].includes(currentComplaint.status) && (
+                    {installationPlannedOrOverdue && (
                       !showForms.requestReorder ? (
                         <Button
                           onClick={() => setShowForms({ ...showForms, requestReorder: true })}
@@ -1754,7 +1755,7 @@ const ComplaintDetail = () => {
 
                 {canOpenPaidWork && !paidWork && (
                   ['under_sm_review', 'completed', 'closed'].includes(currentComplaint.status)
-                  || (canManageService(user) && ['installation_planned', 'both_planned', 'installer_overdue'].includes(currentComplaint.status))
+                  || (canManageService(user) && installationPlannedOrOverdue)
                 ) && (
                   <Button onClick={() => handleAction('paid_work')} disabled={isProcessing} variant="outline">
                     Акт и оплата работ

@@ -1,10 +1,10 @@
 """Кто видит, оформляет и правит монтажи."""
-from django.db.models import Prefetch
+from django.db.models import Exists, OuterRef, Prefetch
 
 from orders.models import Measurement
 from orders.serializers import user_city_id
 
-from .models import Installation, InstallationVisit
+from .models import EventKind, Installation, InstallationEvent, InstallationStatus, InstallationVisit
 
 # Оформляет монтаж менеджер (и роли с его правами по заказам)
 CREATE_ROLES = frozenset({'manager', 'leader', 'multi_city_leader', 'group_leader', 'admin'})
@@ -49,6 +49,28 @@ def manager_installations_scope(queryset, user):
     return queryset.filter(order__manager=user)
 
 
+def deletable_installations(user):
+    if user.role != 'manager':
+        return Installation.objects.none()
+    # При снятии с графика выезд удаляется, но событие назначения сохраняется.
+    qs = Installation.objects.filter(
+        complaint__isnull=True, visits__isnull=True,
+        status__in=(InstallationStatus.NOT_PLANNED, InstallationStatus.NOT_READY),
+    ).exclude(events__kind=EventKind.ASSIGNED).exclude(events__old_status=InstallationStatus.PARTIALLY_DONE)
+    return manager_installations_scope(qs, user)
+
+
+def with_management_info(queryset, user):
+    repeats = InstallationEvent.objects.filter(
+        installation_id=OuterRef('pk'), kind=EventKind.STATUS_CHANGED,
+        old_status=InstallationStatus.PARTIALLY_DONE, new_status=InstallationStatus.NOT_PLANNED,
+    )
+    return queryset.annotate(
+        repeat_requested_at=repeats.order_by('-id').values('created_at')[:1],
+        can_delete=Exists(deletable_installations(user).filter(pk=OuterRef('pk'))),
+    )
+
+
 def is_installer_of(user, inst):
     """Монтажник стоит на текущем выезде монтажа."""
     visit = inst.current_visit
@@ -64,7 +86,9 @@ def installations_for_user(user, *, include_complaint_work=False):
         'order__measurement_request', 'complaint', 'created_by', 'irrelevant_requested_by', 'rating',
     ).prefetch_related(
         'files',
-        Prefetch('visits', queryset=InstallationVisit.objects.prefetch_related('installers')),
+        Prefetch('visits', queryset=InstallationVisit.objects.select_related(
+            'reschedule_requested_by',
+        ).prefetch_related('installers')),
         # Бланки выполненных замеров идут в пакет документов
         Prefetch(
             'order__measurement_request__measurements',

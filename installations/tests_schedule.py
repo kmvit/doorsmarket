@@ -99,6 +99,17 @@ class AssignTest(ScheduleTestBase):
     def test_only_service_manager_assigns(self):
         self.assertEqual(self.assign(user=self.manager).status_code, 403)
 
+    def test_once_scheduled_installation_cannot_be_deleted_even_after_unassign(self):
+        url = f'/api/v1/installations/{self.inst.pk}/'
+        manager = self.client_for(self.manager)
+        self.assertEqual(self.assign().status_code, 200)
+        self.assertFalse(manager.get(url).data['can_delete'])
+        self.assertEqual(manager.delete(url).status_code, 409)
+        unassigned = self.post(self.manager, 'unassign')
+        self.assertEqual(unassigned.status_code, 200)
+        self.assertFalse(unassigned.data['can_delete'])
+        self.assertEqual(manager.delete(url).status_code, 409)
+
     def test_installers_must_be_from_installation_city(self):
         response = self.assign(installers=[self.foreign_installer.id])
         self.assertEqual(response.status_code, 400)

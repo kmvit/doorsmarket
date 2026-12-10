@@ -8,6 +8,8 @@
 """
 import shutil
 import tempfile
+from datetime import date
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -211,6 +213,32 @@ class InstallationListTest(InstallationTestBase):
         self.assertEqual(self.ids(self.manager), {self.inst.id, self.inst2.id})
         self.assertEqual(self.ids(self.sm), {self.inst.id, self.inst2.id})
 
+    def test_manager_deletes_only_unplanned_installation_in_own_scope(self):
+        url = f'/api/v1/installations/{self.inst.pk}/'
+        manager = self.client_for(self.manager)
+        self.assertTrue(manager.get(url).data['can_delete'])
+        self.assertFalse(self.client_for(self.manager2).get(url).data['can_delete'])
+        self.assertEqual(self.client_for(self.manager2).delete(url).status_code, 404)
+        for user in (self.sm, self.installer):
+            self.assertEqual(self.client_for(user).delete(url).status_code, 403)
+        self.assertEqual(manager.delete(url).status_code, 204)
+        self.assertFalse(self.order.installations.exists())
+        self.assertTrue(Installation.objects.filter(pk=self.inst2.pk).exists())
+        self.assertTrue(self.order.activity_logs.filter(actor=self.manager, description=f'Удалён монтаж #{self.inst.pk}').exists())
+
+    def test_list_links_to_files_without_requesting_storage_sizes(self):
+        attachment = self.inst.files.create(kind='final_kp', file=pdf('kp.pdf'), name='КП')
+        client = self.client_for(self.manager)
+        with patch.object(attachment.file.storage, 'size', side_effect=AssertionError('storage.size')):
+            response = client.get('/api/v1/installations/')
+        self.assertEqual(response.status_code, 200)
+        row = next(item for item in response.data if item['id'] == self.inst.id)
+        self.assertEqual(row['files'][0]['file_url'], attachment.file.url)
+        self.assertEqual(row['files'][0]['file_size'], '')
+        detail = client.get(f'/api/v1/installations/{self.inst.id}/')
+        self.assertEqual(detail.status_code, 200)
+        self.assertEqual(detail.data['files'][0]['file_size'], '13 B')
+
     def test_installer_sees_only_installations_he_is_assigned_to(self):
         # Монтажник видит только монтажи, где он на выезде (этап 3); здесь — ни одного
         response = self.client_for(self.installer).get('/api/v1/installations/')
@@ -239,6 +267,23 @@ class InstallationListTest(InstallationTestBase):
         event = self.inst.events.get(kind=EventKind.UPDATED)
         self.assertEqual(event.actor, self.sm)
         self.assertIn('Контактное лицо', event.description)
+
+    def test_service_manager_edits_only_contacts_on_planned_installation(self):
+        # У старого монтажа могла сохраниться дата и после отметки «на объекте».
+        delivery = date(2026, 11, 10)
+        Installation.objects.filter(pk=self.inst.pk).update(
+            status=InstallationStatus.PLANNED, already_on_site=True, planned_delivery_date=delivery,
+        )
+        response = self.client_for(self.sm).patch(f'/api/v1/installations/{self.inst.pk}/', {
+            'contact_name': 'Мария', 'contact_phone': '+79991112233',
+        }, format='json')
+        self.assertEqual(response.status_code, 200, response.data)
+        self.inst.refresh_from_db()
+        self.assertEqual((self.inst.contact_name, self.inst.contact_phone), ('Мария', '+79991112233'))
+        self.assertEqual(self.inst.planned_delivery_date, delivery)
+        event = self.inst.events.get(kind=EventKind.UPDATED)
+        self.assertEqual(event.actor, self.sm)
+        self.assertCountEqual(event.meta['fields'], ['contact_name', 'contact_phone'])
 
     def test_order_is_not_changed_by_edit(self):
         order2 = Order.objects.create(manager=self.manager, salon=self.salon, client_name='Другой')
