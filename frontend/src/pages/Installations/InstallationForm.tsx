@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react'
 import { isAxiosError } from 'axios'
-import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { installationsAPI, apiErrorText } from '../../api/installations'
 import {
-  InstallationFields, InstallationFileKind, INSTALLATION_FILE_KIND_DISPLAY,
+  CLOSED_INSTALLATION_STATUSES, InstallationFields, InstallationFile, InstallationFileKind,
+  INSTALLATION_FILE_KIND_DISPLAY,
 } from '../../types/installations'
+import { useAuthStore } from '../../store/authStore'
+import FileViewer from '../../components/common/FileViewer'
 import PhoneInput from '../../components/common/PhoneInput'
 
 const EMPTY: InstallationFields = {
@@ -23,6 +26,22 @@ const EMPTY: InstallationFields = {
 // Файлы при оформлении: обязательные помечаются звёздочкой (бланк — только без замера)
 const OPTIONAL_KINDS: InstallationFileKind[] = ['drawings', 'extra', 'photo', 'video']
 
+const uploadFiles = async (
+  installationId: number, kind: InstallationFileKind, files: File[],
+  onUploaded?: (file: InstallationFile) => void,
+): Promise<string[]> => {
+  const errors: string[] = []
+  for (const file of files) {
+    try {
+      const uploaded = await installationsAPI.uploadFile(installationId, kind, file)
+      onUploaded?.(uploaded)
+    } catch (err) {
+      errors.push(`«${file.name}»: ${apiErrorText(err, 'Не удалось загрузить файл.')}`)
+    }
+  }
+  return errors
+}
+
 const inputClass = 'w-full rounded-lg border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500'
 const additionalInstallationPrompt = 'Монтаж уже создан. Создать ещё один?'
 const labelClass = 'block text-sm font-medium text-gray-700 mb-1'
@@ -31,7 +50,9 @@ const labelClass = 'block text-sm font-medium text-gray-700 mb-1'
 const InstallationForm = () => {
   const { id } = useParams()
   const [searchParams] = useSearchParams()
+  const { state } = useLocation()
   const navigate = useNavigate()
+  const isInstaller = useAuthStore((s) => s.user?.role === 'installer')
   const isEdit = !!id
   const orderId = Number(searchParams.get('order')) || null
 
@@ -43,6 +64,11 @@ const InstallationForm = () => {
   const [header, setHeader] = useState<{ order: number; client: string; address: string; count: number } | null>(null)
   const [blankRequired, setBlankRequired] = useState(false)
   const [files, setFiles] = useState<Partial<Record<InstallationFileKind, File[]>>>({})
+  const [savedFiles, setSavedFiles] = useState<InstallationFile[]>([])
+  const [canEdit, setCanEdit] = useState(false)
+  const [fileBusy, setFileBusy] = useState(false)
+  const [fileError, setFileError] = useState<string | null>(null)
+  const [viewing, setViewing] = useState<InstallationFile | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [isSaving, setIsSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -53,6 +79,10 @@ const InstallationForm = () => {
     setHeader(null)
     setError(null)
     setFiles({})
+    setSavedFiles([])
+    setCanEdit(false)
+    setFileError(state?.uploadError ?? null)
+    setViewing(null)
     setPaidAnswer('')
     const load = async () => {
       try {
@@ -60,6 +90,9 @@ const InstallationForm = () => {
         if (isEdit) {
           const inst = await installationsAPI.getById(Number(id))
           if (!active) return
+          setCanEdit(!isInstaller && !CLOSED_INSTALLATION_STATUSES.includes(inst.status))
+          setSavedFiles(inst.files)
+          setBlankRequired(Boolean(inst.measurement_blank_required))
           setFields({
             address: inst.address || '',
             is_paid: inst.is_paid,
@@ -95,7 +128,7 @@ const InstallationForm = () => {
     }
     load()
     return () => { active = false }
-  }, [id, orderId, isEdit, repeatFrom])
+  }, [id, orderId, isEdit, repeatFrom, isInstaller, state])
 
   const set = <K extends keyof InstallationFields>(key: K, value: InstallationFields[K]) =>
     setFields((f) => ({ ...f, [key]: value }))
@@ -115,9 +148,37 @@ const InstallationForm = () => {
   const removeFile = (kind: InstallationFileKind, index: number) =>
     setFiles((prev) => ({ ...prev, [kind]: (prev[kind] || []).filter((_, i) => i !== index) }))
 
+  const addSavedFiles = async (kind: InstallationFileKind, added: File[]) => {
+    if (!canEdit || fileBusy || isSaving || !added.length) return
+    setFileBusy(true)
+    setFileError(null)
+    try {
+      const errors = await uploadFiles(Number(id), kind, added, (file) => {
+        setSavedFiles((prev) => [...prev, file])
+      })
+      if (errors.length) setFileError(errors.join(' '))
+    } finally {
+      setFileBusy(false)
+    }
+  }
+
+  const removeSavedFile = async (file: InstallationFile) => {
+    if (!canEdit || fileBusy || isSaving || !window.confirm(`Удалить файл «${file.name}»?`)) return
+    setFileBusy(true)
+    setFileError(null)
+    try {
+      await installationsAPI.deleteFile(file.id)
+      setSavedFiles((prev) => prev.filter((item) => item.id !== file.id))
+    } catch (err) {
+      setFileError(apiErrorText(err, 'Не удалось удалить файл.'))
+    } finally {
+      setFileBusy(false)
+    }
+  }
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (isSaving) return
+    if (isSaving || fileBusy || (isEdit && !canEdit)) return
     setError(null)
     if (!paidAnswer) {
       setError('Укажите, оплачен монтаж или нет')
@@ -143,14 +204,25 @@ const InstallationForm = () => {
       } else if (orderId) {
         const hasInstallation = Boolean(header?.count)
         if (hasInstallation && !window.confirm(additionalInstallationPrompt)) return
-        const inst = await installationsAPI.create(orderId, payload, files, hasInstallation).catch((err: unknown) => {
+        const { video = [], ...documents } = files
+        const inst = await installationsAPI.create(orderId, payload, documents, hasInstallation).catch((err: unknown) => {
           if (!isAxiosError(err) || err.response?.status !== 409 ||
               err.response.data?.code !== 'installation_already_exists') throw err
           // Монтаж мог появиться, пока форма оставалась открытой.
           if (!window.confirm(additionalInstallationPrompt)) return null
-          return installationsAPI.create(orderId, payload, files, true)
+          return installationsAPI.create(orderId, payload, documents, true)
         })
-        if (inst) navigate(`/orders/installations/${inst.id}`, { replace: true })
+        if (!inst) return
+        const errors = await uploadFiles(inst.id, 'video', video)
+        const detailUrl = `/orders/installations/${inst.id}`
+        if (errors.length) {
+          navigate(`${detailUrl}/edit`, {
+            replace: true,
+            state: { uploadError: `Монтаж №${inst.id} создан. ${errors.join(' ')} Повторите загрузку в разделе «Видео».` },
+          })
+        } else {
+          navigate(detailUrl, { replace: true })
+        }
       }
     } catch (err) {
       setError(apiErrorText(err, 'Не удалось сохранить монтаж'))
@@ -176,17 +248,36 @@ const InstallationForm = () => {
           {INSTALLATION_FILE_KIND_DISPLAY[kind]}
           {required && <span className="text-red-500"> *</span>}
         </span>
-        <label className="text-sm text-primary-600 hover:underline cursor-pointer whitespace-nowrap">
+        {(!isEdit || canEdit) && <label className="text-sm text-primary-600 hover:underline cursor-pointer whitespace-nowrap">
           + Добавить
           <input
             type="file"
             multiple
             className="hidden"
+            disabled={fileBusy || isSaving}
             accept={kind === 'photo' ? 'image/*' : kind === 'video' ? 'video/*' : undefined}
-            onChange={(e) => { addFiles(kind, e.target.files); e.target.value = '' }}
+            onChange={(e) => {
+              if (isEdit) void addSavedFiles(kind, Array.from(e.target.files || []))
+              else addFiles(kind, e.target.files)
+              e.target.value = ''
+            }}
           />
-        </label>
+        </label>}
       </div>
+      {savedFiles.filter((file) => file.kind === kind).map((file) => (
+        <div key={file.id} className="flex items-center gap-2 text-sm mt-1">
+          <button type="button" onClick={() => setViewing(file)} disabled={!file.file_url}
+            className="text-primary-600 hover:underline truncate text-left flex-1">
+            {file.name}
+          </button>
+          {canEdit && (
+            <button type="button" onClick={() => void removeSavedFile(file)} disabled={fileBusy || isSaving}
+              className="text-xs text-red-500 hover:underline disabled:opacity-50">
+              Удалить
+            </button>
+          )}
+        </div>
+      ))}
       {(files[kind] || []).map((f, i) => (
         <div key={i} className="flex items-center gap-2 text-xs text-gray-600 mt-1">
           <span className="truncate flex-1">{f.name}</span>
@@ -194,7 +285,8 @@ const InstallationForm = () => {
             className="text-primary-600 hover:underline whitespace-nowrap">
             посмотреть
           </button>
-          <button type="button" onClick={() => removeFile(kind, i)} className="text-red-500 hover:underline">
+          <button type="button" onClick={() => removeFile(kind, i)} disabled={isSaving}
+            className="text-red-500 hover:underline disabled:opacity-50">
             убрать
           </button>
         </div>
@@ -339,16 +431,21 @@ const InstallationForm = () => {
             </div>
           </div>
 
-          {!isEdit && (
+          {(!isEdit || header) && (
             <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4">
               <h2 className="text-sm font-semibold text-gray-700 uppercase tracking-wider mb-1">Пакет документов</h2>
-              {!blankRequired && (
+              {isEdit ? (
+                <p className="text-xs text-gray-500 mb-2">Добавление и удаление файлов сохраняются сразу.</p>
+              ) : !blankRequired && (
                 <p className="text-xs text-gray-500 mb-2">
                   Бланк выполненного замера и КП заказа попадут в пакет сами.
                 </p>
               )}
+              {fileBusy && <p role="status" className="text-sm text-gray-600">Обновляем вложения…</p>}
+              {fileError && <p role="alert" className="text-sm text-red-700">{fileError}</p>}
               <div className="divide-y divide-gray-100">
                 {requiredKinds.map((k) => renderKind(k, true))}
+                {isEdit && !blankRequired && renderKind('measurement_blank', false)}
                 {OPTIONAL_KINDS.map((k) => renderKind(k, false))}
               </div>
             </div>
@@ -357,20 +454,24 @@ const InstallationForm = () => {
           <div className="flex gap-3 justify-end">
             <button
               type="button"
-              onClick={() => navigate(-1)}
+              onClick={() => isEdit ? navigate(`/orders/installations/${id}`, { replace: true }) : navigate(-1)}
+              disabled={isSaving || fileBusy}
               className="px-4 py-2 text-sm rounded-xl border border-gray-300 text-gray-700 hover:bg-gray-50"
             >
               Отмена
             </button>
             <button
               type="submit"
-              disabled={isSaving}
+              disabled={isSaving || fileBusy || (isEdit && !canEdit)}
               className="px-5 py-2 text-sm font-medium text-white rounded-xl bg-gradient-to-r from-primary-600 to-cyan-600 hover:from-primary-700 hover:to-cyan-700 shadow-md disabled:opacity-50"
             >
               {isSaving ? 'Сохранение…' : isEdit ? 'Сохранить' : 'Оформить монтаж'}
             </button>
           </div>
         </form>
+      )}
+      {viewing?.file_url && (
+        <FileViewer fileUrl={viewing.file_url} fileName={viewing.name} onClose={() => setViewing(null)} />
       )}
     </div>
   )

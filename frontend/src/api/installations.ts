@@ -192,6 +192,7 @@ export const installationsAPI = {
 
 /** Текст ошибки DRF для показа пользователю */
 export const apiErrorText = (err: any, fallback: string): string => {
+  if (err?.response?.status === 413) return 'Размер файлов превышает лимит загрузки.'
   const data = err?.response?.data
   if (!data) return fallback
   if (typeof data === 'string') return fallback
