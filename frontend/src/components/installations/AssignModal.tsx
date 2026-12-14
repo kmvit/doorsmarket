@@ -108,16 +108,27 @@ const AssignModal = ({ installation, complaint, preset, onClose, onDone }: Props
     if (from) setMonth(monthStart(new Date(`${from}T00:00:00`)))
   }
 
+  const removeInstaller = (id: number) => {
+    const remaining = assignments.filter((row) => row.installer_id !== id)
+    setAssignments(remaining)
+    if (activeId === id) {
+      const next = remaining[0]
+      if (next) editPeriod(next.installer_id, next.date_from)
+      else setActiveId(null)
+    }
+  }
+
+  const replaceInstaller = (id: number, replacementId: number) => {
+    const replaced = assignments.find((row) => row.installer_id === id)
+    if (!replaced || assignments.some((row) => row.installer_id === replacementId)) return
+    setAssignments(assignments.map((row) => row.installer_id === id ? { ...row, installer_id: replacementId } : row))
+    editPeriod(replacementId, replaced.date_from)
+  }
+
   const toggle = (id: number) => {
     setDelegate(false)
     if (assignments.some((row) => row.installer_id === id)) {
-      const remaining = assignments.filter((row) => row.installer_id !== id)
-      setAssignments(remaining)
-      if (activeId === id) {
-        const next = remaining[0]
-        if (next) editPeriod(next.installer_id, next.date_from)
-        else setActiveId(null)
-      }
+      removeInstaller(id)
     } else {
       setAssignments([...assignments, { installer_id: id, date_from: '', date_to: '' }])
       setActiveId(id)
@@ -167,6 +178,8 @@ const AssignModal = ({ installation, complaint, preset, onClose, onDone }: Props
   }
 
   const installerName = (id: number) => installers.find((u) => u.id === id)?.full_name || visit?.installers.find((u) => u.id === id)?.full_name || ''
+  const unassignedInstallers = installers.filter((u) => !assignments.some((row) => row.installer_id === u.id))
+  const selectableInstallers = visit ? unassignedInstallers : installers
 
   return (
     <ModalPortal>
@@ -211,16 +224,53 @@ const AssignModal = ({ installation, complaint, preset, onClose, onDone }: Props
             </button>
           </div>
         )}
+        {assignments.length > 0 && (
+          <div className="mb-3 space-y-2">
+            {visit && <p className="text-sm font-medium text-gray-700">Монтажники на выезде</p>}
+            {assignments.map((row) => (
+              <div key={row.installer_id} className="flex flex-wrap items-center gap-2">
+                <button type="button" aria-pressed={row.installer_id === activeId}
+                  onClick={() => editPeriod(row.installer_id, row.date_from)}
+                  className={`flex flex-1 flex-wrap justify-between gap-2 rounded-lg border px-3 py-2 text-sm ${
+                    row.installer_id === activeId ? 'border-primary-400 bg-primary-50' : 'border-gray-200'
+                  }`}>
+                  <span className="font-medium">{installerName(row.installer_id)}</span>
+                  <span>{row.date_from ? formatPeriod(row.date_from, row.date_to || row.date_from) : 'Выбрать даты'}</span>
+                </button>
+                {visit && <>
+                  {unassignedInstallers.length > 0 && (
+                    <select value="" disabled={isSaving} aria-label={`Заменить монтажника ${installerName(row.installer_id)}`}
+                      onChange={(e) => replaceInstaller(row.installer_id, Number(e.target.value))}
+                      className="max-w-full rounded-lg border-gray-300 py-1.5 text-sm">
+                      <option value="" disabled>Заменить</option>
+                      {unassignedInstallers.map((u) => <option key={u.id} value={u.id}>{u.full_name}</option>)}
+                    </select>
+                  )}
+                  <button type="button" disabled={isSaving} onClick={() => removeInstaller(row.installer_id)}
+                    aria-label={`Убрать монтажника ${installerName(row.installer_id)}`}
+                    className="px-2 py-1 text-sm text-red-700 hover:underline">
+                    Убрать
+                  </button>
+                </>}
+              </div>
+            ))}
+          </div>
+        )}
+
         <div className="mb-4">
-          <p className="text-sm font-medium text-gray-700 mb-1">Монтажники</p>
+          <p className="text-sm font-medium text-gray-700 mb-1">{visit ? 'Добавить в бригаду' : 'Монтажники'}</p>
           {installers.length === 0 ? (
             <p className="text-sm text-gray-400">В городе нет монтажников</p>
+          ) : selectableInstallers.length === 0 ? (
+            <p className="text-sm text-gray-400">Все доступные монтажники уже выбраны</p>
           ) : (
             <div className="flex flex-wrap gap-2">
-              {installers.map((u) => (
+              {selectableInstallers.map((u) => (
                 <button
                   key={u.id}
                   type="button"
+                  disabled={isSaving}
+                  aria-pressed={visit ? undefined : assignments.some((row) => row.installer_id === u.id)}
                   onClick={() => toggle(u.id)}
                   className={`px-3 py-1.5 text-sm rounded-lg border transition-all ${
                     assignments.some((row) => row.installer_id === u.id)
@@ -234,21 +284,6 @@ const AssignModal = ({ installation, complaint, preset, onClose, onDone }: Props
             </div>
           )}
         </div>
-
-        {assignments.length > 0 && (
-          <div className="mb-3 space-y-1">
-            {assignments.map((row) => (
-              <button key={row.installer_id} type="button" aria-pressed={row.installer_id === activeId}
-                onClick={() => editPeriod(row.installer_id, row.date_from)}
-                className={`flex w-full flex-wrap justify-between gap-2 rounded-lg border px-3 py-2 text-sm ${
-                  row.installer_id === activeId ? 'border-primary-400 bg-primary-50' : 'border-gray-200'
-                }`}>
-                <span className="font-medium">{installerName(row.installer_id)}</span>
-                <span>{row.date_from ? formatPeriod(row.date_from, row.date_to || row.date_from) : 'Выбрать даты'}</span>
-              </button>
-            ))}
-          </div>
-        )}
 
         {complaint && assignments.length === 1 && <label className="mb-3 flex items-center gap-2 text-sm">
           <input type="checkbox" checked={delegate} onChange={e => setDelegate(e.target.checked)} />

@@ -96,6 +96,30 @@ class AssignTest(ScheduleTestBase):
         self.assertIn('перенесён на 12.11.2026', send.call_args.args[1])
         self.assertEqual(InstallationVisit.objects.count(), 1)
 
+    def test_replacing_one_installer_moves_the_current_visit_to_the_replacement(self):
+        teammate = User.objects.create_user(username='teammate', role='installer', city=self.city)
+        original = self.assign(installers=[self.inst1.id, teammate.id])
+        assignments = [
+            {'installer_id': installer.id, 'date_from': '2026-11-10', 'date_to': '2026-11-11'}
+            for installer in (self.inst2, teammate)
+        ]
+        response = self.post(self.sm, 'assign', {'assignments': assignments})
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['current_visit']['id'], original.data['current_visit']['id'])
+        self.assertCountEqual(
+            [installer['id'] for installer in response.data['current_visit']['installers']],
+            [self.inst2.id, teammate.id],
+        )
+        schedule_url = '/api/v1/installations/schedule/'
+        dates = {'date_from': '2026-11-10', 'date_to': '2026-11-11'}
+        installation_url = f'/api/v1/installations/{self.inst.id}/'
+        previous = self.client_for(self.inst1)
+        self.assertEqual(previous.get(schedule_url, dates).data, [])
+        self.assertEqual(previous.get(installation_url).status_code, 404)
+        replacement = self.client_for(self.inst2)
+        self.assertEqual([row['installation_id'] for row in replacement.get(schedule_url, dates).data], [self.inst.id])
+        self.assertEqual(replacement.get(installation_url).status_code, 200)
+
     def test_only_service_manager_assigns(self):
         self.assertEqual(self.assign(user=self.manager).status_code, 403)
 
