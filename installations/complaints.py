@@ -23,7 +23,7 @@ def _name(user):
 
 def complaint_installations(user, params):
     qs = scope_complaints_for_user(
-        Complaint.objects.select_related('manager', 'installer_assigned').prefetch_related('defective_products'),
+        Complaint.objects.select_related('manager', 'installer_assigned', 'source_order').prefetch_related('defective_products'),
         user,
     ).prefetch_related('additional_visits__installer').filter(status__in=COMPLAINT_INSTALLATION_STATUSES)
     if params.get('folder') == 'to_assign':
@@ -68,6 +68,7 @@ def complaint_row(c, installer_id=None):
         'client_name': c.client_name,
         'address': c.address,
         'order_number': c.order_number,
+        'kp_number': c.source_order.kp_number if c.source_order_id else '',
         'contact_name': c.contact_person,
         'contact_phone': c.contact_phone,
         'manager_name': _name(c.manager),

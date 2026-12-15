@@ -32,15 +32,7 @@ def can_schedule_installations(user):
 
 
 def can_unassign_installation(user, inst):
-    if inst.complaint_id:
-        return False
-    if can_schedule_installations(user):
-        return True
-    if user.role != 'manager':
-        return False
-    if user.salon_id:
-        return inst.order.salon_id == user.salon_id
-    return inst.order.manager_id == user.id
+    return not inst.complaint_id and can_schedule_installations(user)
 
 
 def manager_installations_scope(queryset, user):

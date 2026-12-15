@@ -557,11 +557,9 @@ class InstallationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
     @action(detail=True, methods=['post'])
     @transaction.atomic
     def unassign(self, request, pk=None):
-        if request.user.role != 'manager' and not can_schedule_installations(request.user):
-            return _forbidden('Вернуть монтаж на назначение может менеджер или сервис-менеджер.')
         inst = self.get_object()
         if not can_unassign_installation(request.user, inst):
-            return _forbidden('Можно вернуть на назначение только монтаж по доступному вам заказу.')
+            return _forbidden('Для снятия монтажа с графика нужны права сервис-менеджера.')
         if inst.status != InstallationStatus.PLANNED:
             return _bad('Монтаж не стоит в графике.')
         services.unassign(inst, request.user)

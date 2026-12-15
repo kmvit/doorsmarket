@@ -158,6 +158,7 @@ export interface ComplaintInstallationRow {
   client_name: string
   address: string
   order_number: string
+  kp_number: string
   contact_name: string
   contact_phone: string
   manager_name: string

@@ -234,7 +234,7 @@ const InstallationDetail = () => {
         </div>
       )}
 
-      {editable && !isInstaller && (sm || inst.can_unassign || inst.status === 'not_ready') && canSeeInstallations(user?.role) && (
+      {editable && !isInstaller && (sm || inst.status === 'not_ready') && canSeeInstallations(user?.role) && (
         <div className="flex flex-wrap gap-2 mb-4">
           {sm && assignable && (
             <button type="button" disabled={acting} className={btnPrimary} onClick={() => setAssigning(true)}>
@@ -247,10 +247,10 @@ const InstallationDetail = () => {
               Назначить монтаж
             </button>
           )}
-          {inst.can_unassign && (
+          {sm && inst.can_unassign && (
             <button type="button" disabled={acting} className={btnPlain}
               onClick={() => ask('Снять текущий выезд с графика и вернуть монтаж сервис-менеджеру в папку «Назначить монтаж»?', 'unassign')}>
-              {user?.role === 'manager' ? 'Вернуть на назначение' : 'Снять с графика'}
+              Снять с графика
             </button>
           )}
           {sm && assignable && (

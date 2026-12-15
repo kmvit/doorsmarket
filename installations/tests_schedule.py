@@ -129,7 +129,7 @@ class AssignTest(ScheduleTestBase):
         self.assertEqual(self.assign().status_code, 200)
         self.assertFalse(manager.get(url).data['can_delete'])
         self.assertEqual(manager.delete(url).status_code, 409)
-        unassigned = self.post(self.manager, 'unassign')
+        unassigned = self.post(self.sm, 'unassign')
         self.assertEqual(unassigned.status_code, 200)
         self.assertFalse(unassigned.data['can_delete'])
         self.assertEqual(manager.delete(url).status_code, 409)
@@ -157,21 +157,31 @@ class AssignTest(ScheduleTestBase):
         self.assertEqual(self.inst.status, InstallationStatus.NOT_PLANNED)
         self.assertFalse(InstallationVisit.objects.exists())
 
-    def test_manager_returns_failed_visit_to_service_manager(self):
+    def test_manager_cannot_remove_scheduled_visit(self):
+        assigned = self.assign()
+        detail = self.client_for(self.manager).get(f'/api/v1/installations/{self.inst.pk}/')
+        self.assertFalse(detail.data['can_unassign'])
+        self.assertEqual(self.post(self.manager, 'unassign').status_code, 403)
+        self.inst.refresh_from_db()
+        self.assertEqual(self.inst.status, InstallationStatus.PLANNED)
+        self.assertEqual(self.inst.current_visit.pk, assigned.data['current_visit']['id'])
+        self.assertFalse(self.inst.events.filter(kind=EventKind.UNASSIGNED).exists())
+
+    def test_service_manager_returns_failed_visit_to_schedule(self):
         self.assign()
-        response = self.post(self.manager, 'unassign')
+        response = self.post(self.sm, 'unassign')
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data['status'], 'not_planned')
         self.assertIsNone(response.data['current_visit'])
         self.order.refresh_from_db()
         self.assertEqual(self.order.status, OrderStatus.ON_WAREHOUSE)
-        self.assertTrue(self.inst.events.filter(kind=EventKind.UNASSIGNED, actor=self.manager,
+        self.assertTrue(self.inst.events.filter(kind=EventKind.UNASSIGNED, actor=self.sm,
                                                old_status='planned', new_status='not_planned').exists())
         sm = self.client_for(self.sm)
         url = '/api/v1/installations/'
         self.assertEqual([r['id'] for r in sm.get(url, {'folder': 'to_assign'}).data], [self.inst.pk])
         self.assertEqual(sm.get(url, {'folder': 'planned'}).data, [])
-        self.assertEqual(self.post(self.manager, 'unassign').status_code, 400)
+        self.assertEqual(self.post(self.sm, 'unassign').status_code, 400)
         self.assertEqual(self.assign(installers=[self.inst2.pk]).status_code, 200)
 
     def test_other_salon_manager_cannot_return_visit(self):
@@ -188,7 +198,7 @@ class AssignTest(ScheduleTestBase):
         first = InstallationVisit.objects.get()
         Installation.objects.filter(pk=self.inst.pk).update(status=InstallationStatus.PARTIALLY_DONE)
         self.assign(installers=[self.inst2.pk])
-        response = self.post(self.manager, 'unassign')
+        response = self.post(self.sm, 'unassign')
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data['status'], 'partially_done')
         self.assertEqual(list(self.inst.visits.values_list('pk', flat=True)), [first.pk])

@@ -176,6 +176,7 @@ const InstallationList = () => {
             </Link>
           </div>
         </td>
+        <td className={`${td} whitespace-nowrap`}>{it.kp_number || '—'}</td>
         <td className={td}>
           <span className={`inline-flex px-2 py-1 text-xs font-medium rounded-full whitespace-nowrap ${INSTALLATION_STATUS_COLOR[it.status]}`}>
             {it.status_display}
@@ -253,6 +254,7 @@ const InstallationList = () => {
         </Link>
         <div className="text-xs text-gray-500">заказ {c.order_number}</div>
       </td>
+      <td className={`${td} whitespace-nowrap`}>{c.kp_number || '—'}</td>
       <td className={td}>
         <span className="inline-flex px-2 py-1 text-xs font-medium rounded-full whitespace-nowrap bg-rose-100 text-rose-800">
           {c.status_display}
@@ -446,6 +448,7 @@ const InstallationList = () => {
               <thead className="bg-gray-50">
                 <tr>
                   <th className={th}>№</th>
+                  <th className={th}>Номер КП</th>
                   {isInstaller ? (
                     <DateSortHeading className={th} direction={dateSort} title="Сортировать по началу выезда"
                       onToggle={() => setDateSort((value) => value === 'ascending' ? 'descending' : 'ascending')}>
