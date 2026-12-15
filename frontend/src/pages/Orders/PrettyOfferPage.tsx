@@ -20,8 +20,44 @@ import PrettyOfferOpeningCard from './PrettyOfferOpeningCard'
 const fieldCls =
   'block w-full rounded-lg border-gray-300 shadow-sm text-sm focus:border-primary-500 focus:ring-primary-500'
 
-const formatMoney = (value: string | null) =>
+const formatMoney = (value: string | number | null) =>
   value == null || value === '' ? '—' : `${Number(value).toLocaleString('ru-RU')} ₽`
+
+const toKopecks = (amount: string) => Math.round(Number(amount) * 100)
+
+const KitTotalCheck = ({ offer }: { offer: PrettyOffer }) => {
+  let total = 0
+  let missing = 0
+  for (const item of offer.items) {
+    if (item.kit_amount == null) missing++
+    else total += toKopecks(item.kit_amount)
+  }
+
+  const source = offer.totals.source_total_amount
+  const difference = source == null ? null : total - toKopecks(source)
+  const hasPrices = missing < offer.items.length
+  const matches = hasPrices && !missing && difference === 0
+  let message = 'Сумма совпадает с исходным КП до скидки'
+  if (!hasPrices) message = 'Нет рассчитанных комплектов'
+  else if (missing) message = `Сумма неполная. Проёмов без стоимости — ${missing}`
+  else if (difference == null) message = 'В исходном КП нет итога до скидки'
+  else if (difference !== 0) {
+    const direction = difference > 0 ? 'больше' : 'меньше'
+    message = `На ${formatMoney(Math.abs(difference) / 100)} ${direction}, чем в исходном КП до скидки`
+  }
+
+  return (
+    <div role="status" className="mb-3 rounded-lg bg-gray-50 px-3 py-2 text-sm">
+      <div className="flex flex-wrap justify-between gap-2 font-medium text-gray-900">
+        <span>Сумма комплектов по всем проёмам</span>
+        <span className="tabular-nums">{formatMoney(hasPrices ? total / 100 : null)}</span>
+      </div>
+      <p className={matches ? 'text-green-700' : 'text-amber-800'}>
+        {message}{source != null && hasPrices && !missing && ` (${formatMoney(source)})`}
+      </p>
+    </div>
+  )
+}
 
 // Поля, по которым сервер может вернуть претензию, — по-русски: менеджеру
 // «addons: …» ни о чём не говорит.
@@ -481,6 +517,7 @@ const PrettyOfferPage = () => {
             <h2 className="text-sm font-semibold text-gray-700 uppercase tracking-wider mb-3">
               Стоимость
             </h2>
+            <KitTotalCheck offer={offer} />
             <div className="space-y-2">
               {TOTALS_ROWS.map((row) => (
                 <div key={row.key} className="flex items-center gap-3 flex-wrap">

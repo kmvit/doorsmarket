@@ -1443,10 +1443,10 @@ class PrettyOfferSerializer(serializers.ModelSerializer):
         return PrettyOfferAttachmentSerializer(qs, many=True, context=self.context).data
 
     def get_totals(self, obj):
-        return {
-            key: (str(value) if value is not None else None)
-            for key, value in obj.resolved_totals().items()
-        }
+        amounts = obj.source_totals()
+        totals = obj.resolved_totals(amounts=amounts)
+        totals['source_total_amount'] = amounts['total_amount']
+        return {key: str(value) if value is not None else None for key, value in totals.items()}
 
     def get_needs_clarification_count(self, obj):
         return sum(1 for item in obj.items.all() if item.needs_clarification)

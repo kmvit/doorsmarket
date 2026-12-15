@@ -162,7 +162,7 @@ export interface PrettyOffer {
   services_amount_override: string | null
   total_amount_override: string | null
   total_with_discount_override: string | null
-  totals: PrettyOfferTotals
+  totals: PrettyOfferTotals & { source_total_amount: string | null }
   items: PrettyOfferItem[]
   attachments: PrettyOfferAttachment[]
   needs_clarification_count: number

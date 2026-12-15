@@ -1337,18 +1337,21 @@ class PrettyOffer(models.Model):
     def __str__(self):
         return f'Красивое КП по заказу #{self.order_id}'
 
-    def resolved_totals(self):
+    def source_totals(self):
+        """Суммы исходных КП до ручных правок в редакторе."""
+        from .kp_totals import PARTS, legacy_append, legacy_totals
+        if legacy_append(self.order):
+            return legacy_totals(self.order)
+        return {key: getattr(self.order, key) for key in (*PARTS, 'total_amount', 'total_with_discount')}
+
+    def resolved_totals(self, *, amounts=None):
         """
         Четыре суммы для подвала КП (п.10 ТЗ). Товар и изделия показываются
         одной строкой, поэтому складываем их со стеклом; правка менеджера,
         если она есть, перебивает посчитанное.
         """
-        from .kp_totals import PARTS, legacy_append, legacy_totals
-        order = self.order
-        if legacy_append(order):
-            amounts = legacy_totals(order)
-        else:
-            amounts = {key: getattr(order, key) for key in (*PARTS, 'total_amount', 'total_with_discount')}
+        if amounts is None:
+            amounts = self.source_totals()
         goods_parts = [amounts[key] for key in ('goods_amount', 'products_amount', 'glass_amount')]
         goods = sum((part for part in goods_parts if part is not None), Decimal('0'))
         if all(part is None for part in goods_parts):

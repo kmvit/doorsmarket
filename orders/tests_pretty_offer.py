@@ -356,6 +356,16 @@ class PrettyOfferFlowTest(TestCase):
         # Остальные суммы остались посчитанными из заказа.
         self.assertEqual(offer.resolved_totals()['total_amount'], Decimal('968650'))
 
+    def test_kit_check_uses_original_total_even_after_manual_edit(self):
+        self.client.post(f'/api/v1/orders/{self.order.pk}/pretty-offer/')
+        offer = PrettyOffer.objects.get(order=self.order)
+        response = self.client.patch(
+            f'/api/v1/pretty-offers/{offer.pk}/', {'total_amount_override': '950000'}, format='json',
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(Decimal(response.data['totals']['source_total_amount']), Decimal('968650'))
+        self.assertEqual(Decimal(response.data['totals']['total_amount']), Decimal('950000'))
+
     def test_totals_stay_empty_when_kp_has_none(self):
         empty_order = Order.objects.create(
             manager=self.manager, salon=self.salon, client_name='Без итогов',
