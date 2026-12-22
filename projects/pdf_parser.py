@@ -511,6 +511,32 @@ def _merge_product_candidates(products: List[Dict[str, str]], candidates: List[D
         products.append(candidate)
 
 
+def _extract_open_table_row(page, cells, *, above=False):
+    """Читает ячейки у переноса страницы, где нет замыкающей линии сетки."""
+    if not all(cells):
+        return None
+
+    boundary = cells[0][1 if above else 3]
+    columns = [cell[0] for cell in cells] + [cells[-1][2]]
+    near, far = ('bottom', 'top') if above else ('top', 'bottom')
+    edges = [edge for edge in page.vertical_edges if abs(edge[near] - boundary) <= 1]
+    limits = []
+    for x in columns:
+        ends = [edge[far] for edge in edges if abs(edge['x0'] - x) <= 1]
+        if not ends:
+            return None
+        limits.append(max(ends) if above else min(ends))
+
+    # Все линии столбцов должны завершаться у одного края.
+    top, bottom = (max(limits), boundary) if above else (boundary, min(limits))
+    if max(limits) - min(limits) > 1 or bottom - top <= 3:
+        return None
+    return [
+        page.crop((left, top, right, bottom)).extract_text()
+        for left, right in zip(columns, columns[1:])
+    ]
+
+
 def _extract_defective_products(pdf, full_text: str) -> List[Dict[str, str]]:
     """Извлекает список бракованных изделий"""
     products = []
@@ -518,11 +544,14 @@ def _extract_defective_products(pdf, full_text: str) -> List[Dict[str, str]]:
     
     try:
         pages = list(pdf.pages)
+        split_product = None
         for page_idx, page in enumerate(pages):
-            tables = page.extract_tables()
+            tables = page.find_tables()
+            previous_split_product, split_product = split_product, None
             if tables:
-                for table in tables:
-                    if len(table) < 1:
+                for table_idx, pdf_table in enumerate(tables):
+                    table = pdf_table.extract()
+                    if not table:
                         continue
                     first_row = table[0]
 
@@ -530,15 +559,25 @@ def _extract_defective_products(pdf, full_text: str) -> List[Dict[str, str]]:
                     # (информационные таблицы и секции без изделий).
                     current_idx = None
                     if _section_header_indices(first_row) is None and _row_looks_like_data(first_row):
-                        # Продолжение таблицы изделий с прошлой страницы (первая строка — данные) —
-                        # используем стандартную структуру колонок.
-                        n = len(first_row) if first_row else 0
+                        # У КП для монтажа первая колонка — номер позиции.
+                        offset = int(bool(re.fullmatch(r'\d{1,3}', (first_row[0] or '').strip())))
                         current_idx = (
-                            0 if n > 0 else None,
-                            1 if n > 1 else None,
-                            2 if n > 2 else None,
-                            4 if n > 4 else None,
+                            offset, 1 + offset, 2 + offset, 4 + offset,
                         )
+                        if table_idx == 0 and previous_split_product is not None:
+                            fragment = _extract_open_table_row(page, pdf_table.rows[0].cells, above=True)
+                            opening_idx = 4 + offset
+                            if fragment and len(fragment) > opening_idx and not any(fragment[:offset + 2]):
+                                opening = ' '.join((fragment[opening_idx] or '').split())
+                                previous_split_product['opening_type'] = ' '.join(filter(None, (
+                                    previous_split_product['opening_type'], opening,
+                                )))
+
+                    open_row = None
+                    if table_idx == len(tables) - 1:
+                        open_row = _extract_open_table_row(page, pdf_table.rows[-1].cells)
+                        if _row_looks_like_data(open_row):
+                            table.append(open_row)
 
                     for row in table:
                         if not row:
@@ -608,6 +647,8 @@ def _extract_defective_products(pdf, full_text: str) -> List[Dict[str, str]]:
                             }
                             product = {k: v if v and v != 'None' else '' for k, v in product.items()}
                             products.append(product)
+                            if row is open_row:
+                                split_product = product
 
             # Дополнительный проход по "сырому" тексту страницы для строк,
             # которые разорваны на стыке страниц и теряются в extract_tables().

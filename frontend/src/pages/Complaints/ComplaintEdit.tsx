@@ -116,7 +116,6 @@ const ComplaintEdit = () => {
             }
             setValue('commercial_offer_text', complaint.commercial_offer_text || '')
           }
-          // Бракованные изделия — для полного редактирования СМ
           if (complaint.defective_products && complaint.defective_products.length > 0) {
             setDefectiveProducts(complaint.defective_products.map((p: DefectiveProduct) => ({
               id: p.id,
@@ -319,17 +318,21 @@ const ComplaintEdit = () => {
         attachments.length > 0 ? attachments : undefined,
         commercialOffers.length > 0 ? commercialOffers : undefined
       )
+      setAttachments([])
+      setCommercialOffers([])
 
       // Удаление помеченных вложений
       for (const attachmentId of deletedAttachmentIds) {
         await complaintsAPI.deleteAttachment(Number(id), attachmentId)
+        setDeletedAttachmentIds(prev => prev.filter(id => id !== attachmentId))
       }
 
       // Бракованные изделия: удаление, создание, обновление
       for (const productId of deletedProductIds) {
         await complaintsAPI.deleteDefectiveProduct(productId)
+        setDeletedProductIds(prev => prev.filter(id => id !== productId))
       }
-      for (const product of defectiveProducts) {
+      for (const [order, product] of defectiveProducts.entries()) {
         if (product.id) {
           await complaintsAPI.updateDefectiveProduct(product.id, {
             product_name: product.product_name,
@@ -338,14 +341,17 @@ const ComplaintEdit = () => {
             problem_description: product.problem_description,
           })
         } else if (product.product_name.trim() || product.problem_description.trim()) {
-          await complaintsAPI.createDefectiveProduct({
+          const savedProduct = await complaintsAPI.createDefectiveProduct({
             complaint: Number(id),
             product_name: product.product_name || '—',
             size: product.size,
             opening_type: product.opening_type,
             problem_description: product.problem_description || '—',
-            order: defectiveProducts.indexOf(product),
+            order,
           })
+          setDefectiveProducts(prev => prev.map(entry =>
+            entry === product ? { ...entry, id: savedProduct.id } : entry
+          ))
         }
       }
 
@@ -633,76 +639,73 @@ const ComplaintEdit = () => {
             </div>
           </div>
 
-          {/* Бракованные изделия — только для сервис-менеджера */}
-          {isServiceManager && (
-            <div className="bg-white/80 backdrop-blur-sm rounded-3xl shadow-2xl p-6 border border-gray-100">
-              <h2 className="text-xl font-bold text-gray-900 mb-4">Бракованные изделия</h2>
-              <p className="text-sm text-gray-600 mb-4">
-                Наименование, параметры и описание проблемы по каждому изделию.
-              </p>
-              <div className="space-y-4">
-                {defectiveProducts.map((product, index) => (
-                  <div key={product.id || `new-${index}`} className="border border-gray-200 rounded-xl p-4">
-                    <div className="flex justify-between items-center mb-3">
-                      <span className="text-sm font-medium text-gray-700">Изделие #{index + 1}</span>
-                      <button
-                        type="button"
-                        onClick={() => removeDefectiveProduct(index)}
-                        className="text-red-600 hover:text-red-700 text-sm"
-                      >
-                        Удалить
-                      </button>
+          <div className="bg-white/80 backdrop-blur-sm rounded-3xl shadow-2xl p-6 border border-gray-100">
+            <h2 className="text-xl font-bold text-gray-900 mb-4">Бракованные изделия</h2>
+            <p className="text-sm text-gray-600 mb-4">
+              Наименование, параметры и описание проблемы по каждому изделию.
+            </p>
+            <div className="space-y-4">
+              {defectiveProducts.map((product, index) => (
+                <div key={product.id || `new-${index}`} className="border border-gray-200 rounded-xl p-4">
+                  <div className="flex justify-between items-center mb-3">
+                    <span className="text-sm font-medium text-gray-700">Изделие #{index + 1}</span>
+                    <button
+                      type="button"
+                      onClick={() => removeDefectiveProduct(index)}
+                      className="text-red-600 hover:text-red-700 text-sm"
+                    >
+                      Удалить
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs text-gray-600 mb-1">Наименование</label>
+                      <input
+                        type="text"
+                        value={product.product_name}
+                        onChange={(e) => updateDefectiveProduct(index, 'product_name', e.target.value)}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500"
+                        placeholder="Название изделия"
+                      />
                     </div>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs text-gray-600 mb-1">Наименование</label>
-                        <input
-                          type="text"
-                          value={product.product_name}
-                          onChange={(e) => updateDefectiveProduct(index, 'product_name', e.target.value)}
-                          className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500"
-                          placeholder="Название изделия"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs text-gray-600 mb-1">Размер</label>
-                        <input
-                          type="text"
-                          value={product.size}
-                          onChange={(e) => updateDefectiveProduct(index, 'size', e.target.value)}
-                          className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500"
-                          placeholder="Размеры"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs text-gray-600 mb-1">Открывание</label>
-                        <input
-                          type="text"
-                          value={product.opening_type}
-                          onChange={(e) => updateDefectiveProduct(index, 'opening_type', e.target.value)}
-                          className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500"
-                          placeholder="Тип открывания"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs text-gray-600 mb-1">Описание проблемы</label>
-                        <input
-                          type="text"
-                          value={product.problem_description}
-                          onChange={(e) => updateDefectiveProduct(index, 'problem_description', e.target.value)}
-                          className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500"
-                          placeholder="Описание дефекта"
-                        />
-                      </div>
+                    <div>
+                      <label className="block text-xs text-gray-600 mb-1">Размер</label>
+                      <input
+                        type="text"
+                        value={product.size}
+                        onChange={(e) => updateDefectiveProduct(index, 'size', e.target.value)}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500"
+                        placeholder="Размеры"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs text-gray-600 mb-1">Открывание</label>
+                      <input
+                        type="text"
+                        value={product.opening_type}
+                        onChange={(e) => updateDefectiveProduct(index, 'opening_type', e.target.value)}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500"
+                        placeholder="Тип открывания"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs text-gray-600 mb-1">Описание проблемы</label>
+                      <input
+                        type="text"
+                        value={product.problem_description}
+                        onChange={(e) => updateDefectiveProduct(index, 'problem_description', e.target.value)}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-primary-500"
+                        placeholder="Описание дефекта"
+                      />
                     </div>
                   </div>
-                ))}
-                <Button type="button" variant="outline" onClick={addDefectiveProduct}>
-                  + Добавить изделие
-                </Button>
-              </div>
+                </div>
+              ))}
+              <Button type="button" variant="outline" onClick={addDefectiveProduct}>
+                + Добавить изделие
+              </Button>
             </div>
-          )}
+          </div>
 
           <div className="bg-white/80 backdrop-blur-sm rounded-3xl shadow-2xl p-6 border border-gray-100">
             <h2 className="text-xl font-bold text-gray-900 mb-4">Дополнительные файлы</h2>

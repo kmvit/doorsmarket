@@ -9,14 +9,54 @@
 («2 2000*800») и только у коробов, наличников и доборов, поэтому артикульные
 позиции — цилиндры, ручки, накладки — не подхватывал.
 """
+from types import SimpleNamespace
+from unittest.mock import Mock
+
 from django.test import SimpleTestCase
 
 from projects.pdf_parser import (
+    _extract_defective_products,
     _extract_products_from_page_text,
     _looks_like_section_header,
     _meaningful_size,
     _merge_product_candidates,
 )
+
+
+class PageBreakTests(SimpleTestCase):
+    def test_numbered_door_rows_continue_without_prices_or_a_header(self):
+        def make_page(rows, edges, fragment):
+            cells = [(x, 10, x + 10, 20) for x in range(0, 80, 10)]
+            table = Mock()
+            table.extract.return_value = rows
+            table.rows = [SimpleNamespace(cells=cells)]
+            page = Mock(vertical_edges=[
+                {'x0': x, 'top': edges[0], 'bottom': edges[1]}
+                for x in range(0, 90, 10)
+            ])
+            page.find_tables.return_value = [table]
+            page.extract_text.return_value = ''
+            page.crop.side_effect = lambda bbox: SimpleNamespace(
+                extract_text=lambda: fragment[int(bbox[0] / 10)]
+            )
+            return page
+
+        header = ['№', 'Модель полотна', 'Кол-во', 'Размер', 'Рек.Проем', 'Открывание', '', '']
+        page1 = make_page([header], (20, 30), ['5', 'Arc 1 EVO', '1', '2000*680', '', 'Левое', '', ''])
+        page2 = make_page([
+            ['6', 'Diamante 1', '1', '2300*700', '2100х1200', 'Правое', '', ''],
+            ['7', 'Diamante 1', '1', '2300*700', '2100х1200', 'Левое', '', ''],
+        ], (0, 10), ['', '', '', '', '', 'Зарезка под петли', '', ''])
+
+        products = _extract_defective_products(SimpleNamespace(pages=[page1, page2]), '')
+        self.assertEqual(
+            [(p['product_name'], p['size'], p['opening_type']) for p in products],
+            [
+                ('Arc 1 EVO', '2000*680', 'Левое Зарезка под петли'),
+                ('Diamante 1', '2300*700', 'Правое'),
+                ('Diamante 1', '2300*700', 'Левое'),
+            ],
+        )
 
 
 class ExtractFromPageTextTests(SimpleTestCase):

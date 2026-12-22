@@ -165,15 +165,19 @@ export const complaintsAPI = {
   // Создать рекламацию
   create: async (data: ComplaintCreateData, files?: File[], commercialOffers?: File[]): Promise<Complaint> => {
     const formData = new FormData()
+    const { defective_products, ...fields } = data
     
     // Добавляем текстовые поля
     // Важно: production_site_id и reason_id должны оставаться с _id (сериализатор ожидает их)
-    Object.entries(data).forEach(([key, value]) => {
+    Object.entries(fields).forEach(([key, value]) => {
       if (value !== undefined && value !== null && value !== '') {
         // Все поля передаем как есть (production_site_id, reason_id и т.д.)
         formData.append(key, String(value))
       }
     })
+    if (defective_products?.length) {
+      formData.append('defective_products', JSON.stringify(defective_products))
+    }
     
     // Добавляем обычные файлы как attachments
     if (files && files.length > 0) {

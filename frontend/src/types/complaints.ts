@@ -220,6 +220,7 @@ export interface ComplaintCreateData {
   document_package_link?: string
   commercial_offer_text?: string
   source_order_id?: number | null
+  defective_products?: Omit<DefectiveProduct, 'id' | 'complaint'>[]
 }
 
 export interface ComplaintFilters {

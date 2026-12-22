@@ -1767,8 +1767,7 @@ class DefectiveProduct(models.Model):
         blank=True,
         verbose_name='Размер изделия'
     )
-    opening_type = models.CharField(
-        max_length=100,
+    opening_type = models.TextField(
         blank=True,
         verbose_name='Открывание'
     )

@@ -54,6 +54,7 @@ const ComplaintCreate = () => {
   const [sourceOrderId, setSourceOrderId] = useState<number | null>(null)
   // Защита от повторного создания рекламации при дублирующихся кликах
   const createdComplaintIdRef = useRef<number | null>(null)
+  const submitting = useRef(false)
 
   const complaintType = watch('complaint_type')
 
@@ -362,6 +363,7 @@ const ComplaintCreate = () => {
   }
 
   const onSubmit = async (data: ComplaintCreateData & { complaint_type?: string; installer_id?: number }) => {
+    if (submitting.current) return
     const returnToList = user?.measurements_only || user?.role === 'complaint_department'
     const listPath = user?.measurements_only ? '/orders' : '/complaints'
     // Если рекламация уже была создана в этой сессии формы — просто переходим к ней,
@@ -406,8 +408,6 @@ const ComplaintCreate = () => {
       return
     }
 
-    setIsLoading(true)
-
     const apiData: ComplaintCreateData = {
       production_site_id: Number(data.production_site_id),
       reason_id: Number(data.reason_id),
@@ -419,6 +419,7 @@ const ComplaintCreate = () => {
       additional_info: data.additional_info || '',
       assignee_comment: data.assignee_comment || '',
       document_package_link: data.document_package_link || '',
+      defective_products: productsToCreate.map((product, order) => ({ ...product, order })),
     }
 
     if (data.complaint_type === 'installer') {
@@ -434,15 +435,21 @@ const ComplaintCreate = () => {
     if (data.complaint_type) apiData.complaint_type = data.complaint_type as 'manager' | 'installer' | 'factory'
     if (data.installer_id) apiData.installer_assigned_id = Number(data.installer_id)
 
-    // 1) Основная рекламация — критичный шаг. Если упадёт, прерываем и показываем ошибку.
-    let complaint
+    submitting.current = true
+    setIsLoading(true)
     try {
-      complaint = await complaintsAPI.create(
+      const complaint = await complaintsAPI.create(
         apiData,
         attachments.length > 0 ? attachments : undefined,
         commercialOffers.length > 0 ? commercialOffers : undefined
       )
       createdComplaintIdRef.current = complaint.id
+      if (returnToList) {
+        alert(`Рекламация №${complaint.id} создана`)
+        navigate(listPath)
+      } else {
+        navigate(`/complaints/${complaint.id}`)
+      }
     } catch (err: any) {
       const errData = err.response?.data
       let errorMessage = 'Ошибка создания рекламации'
@@ -454,52 +461,9 @@ const ComplaintCreate = () => {
       }
       setError(errorMessage)
       window.scrollTo({ top: 0, behavior: 'smooth' })
+    } finally {
+      submitting.current = false
       setIsLoading(false)
-      return
-    }
-
-    // 2) Бракованные изделия — некритично. Каждое в своём try/catch, чтобы один сбой не валил всё.
-    const failedProductNumbers: number[] = []
-    for (let i = 0; i < defectiveProducts.length; i++) {
-      const product = defectiveProducts[i]
-      const hasAnyField = product.product_name || product.size || product.opening_type || product.problem_description
-      if (!hasAnyField) continue
-      try {
-        await complaintsAPI.createDefectiveProduct({
-          complaint: complaint.id,
-          product_name: product.product_name || '',
-          size: product.size || '',
-          opening_type: product.opening_type || '',
-          problem_description: product.problem_description || '',
-          order: i,
-        })
-      } catch (productErr) {
-        console.warn(`Не удалось добавить изделие #${i + 1}:`, productErr)
-        failedProductNumbers.push(i + 1)
-      }
-    }
-
-    // 3) Email для фабричной рекламации — некритично.
-    if (data.complaint_type === 'factory') {
-      try {
-        await complaintsAPI.sendFactoryEmail(complaint.id)
-      } catch (emailError) {
-        console.warn('Ошибка отправки email уведомления:', emailError)
-      }
-    }
-
-    // Рекламация создана. Переходим в детали независимо от частичных сбоев на дополнительных шагах.
-    if (failedProductNumbers.length > 0) {
-      alert(
-        `Рекламация создана, но не удалось добавить изделия: №${failedProductNumbers.join(', №')}. ` +
-        `Откройте рекламацию и добавьте их вручную.`
-      )
-    }
-    if (returnToList) {
-      alert(`Рекламация №${complaint.id} создана`)
-      navigate(listPath)
-    } else {
-      navigate(`/complaints/${complaint.id}`)
     }
   }
 

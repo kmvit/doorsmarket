@@ -1,3 +1,4 @@
+import json
 from unittest.mock import patch
 
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -5,7 +6,7 @@ from django.test import TestCase
 from django.urls import reverse
 from rest_framework.test import APIClient
 
-from projects.models import Complaint, ComplaintReason, ComplaintStatus, ProductionSite
+from projects.models import Complaint, ComplaintReason, ComplaintStatus, DefectiveProduct, ProductionSite
 from users.models import Role, User
 from orders.models import Salon
 from users.models import City
@@ -172,6 +173,39 @@ class ComplaintCreationPermissionsTest(TestCase):
         self.assertEqual(complaint.status, ComplaintStatus.NEW)
         self.assertIsNone(complaint.installer_work_paid)
         self.assertEqual(complaint.attachments.get().attachment_type, 'commercial_offer')
+
+
+    @patch('users.push_utils.send_push_notification', return_value=False)
+    def test_manager_saves_imported_and_manual_products(self, _):
+        api = APIClient()
+        api.force_authenticate(self.users[Role.MANAGER])
+        payload = self.payload.copy()
+        del payload['complaint_type'], payload['installer_assigned_id']
+        opening = 'С левое, врезка под 4 петли Academy 8000. ' * 3
+        product = {
+            'product_name': 'Color P',
+            'size': '2585*700',
+            'opening_type': opening.strip(),
+            'problem_description': 'Царапина',
+        }
+        rejected = api.post('/api/v1/complaints/', {
+            **payload, 'defective_products': [product, {**product, 'order': -1}],
+        }, format='json')
+        self.assertEqual(rejected.status_code, 400, rejected.data)
+        self.assertFalse(Complaint.objects.exists())
+
+        response = api.post('/api/v1/complaints/', {
+            **payload, 'defective_products': json.dumps([product]),
+        }, format='multipart')
+        self.assertEqual(response.status_code, 201, response.data)
+        complaint_id = response.data['id']
+        self.assertEqual(response.data['defective_products'][0]['opening_type'], opening.strip())
+
+        response = api.post('/api/v1/defective-products/', {
+            **product, 'complaint': complaint_id, 'order': 1, 'product_name': 'Sky P',
+        }, format='json')
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(DefectiveProduct.objects.get(pk=response.data['id']).opening_type, opening.strip())
 
 
 class ComplaintOrderLookupTest(TestCase):

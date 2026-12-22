@@ -1,6 +1,7 @@
 from rest_framework import serializers
 from rest_framework.exceptions import PermissionDenied
 from django.contrib.auth import get_user_model
+from django.db import transaction
 from .access import in_manager_salon
 from .models import (
     Complaint,
@@ -95,28 +96,9 @@ class DefectiveProductSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ['id']
 
-    def validate(self, attrs):
-        """
-        Нормализует и ограничивает длину текстовых полей, чтобы длинные
-        названия из распарсенного КП не ломали создание изделия.
-        """
-        product_name_max = DefectiveProduct._meta.get_field('product_name').max_length
-        size_max = DefectiveProduct._meta.get_field('size').max_length
-        opening_type_max = DefectiveProduct._meta.get_field('opening_type').max_length
-
-        if 'product_name' in attrs and attrs['product_name'] is not None:
-            attrs['product_name'] = str(attrs['product_name']).strip()[:product_name_max]
-
-        if 'size' in attrs and attrs['size'] is not None:
-            attrs['size'] = str(attrs['size']).strip()[:size_max]
-
-        if 'opening_type' in attrs and attrs['opening_type'] is not None:
-            attrs['opening_type'] = str(attrs['opening_type']).strip()[:opening_type_max]
-
-        if 'problem_description' in attrs and attrs['problem_description'] is not None:
-            attrs['problem_description'] = str(attrs['problem_description']).strip()
-
-        return attrs
+class ComplaintProductCreateSerializer(DefectiveProductSerializer):
+    class Meta(DefectiveProductSerializer.Meta):
+        fields = ['product_name', 'size', 'opening_type', 'problem_description', 'order']
 
 
 class ComplaintAttachmentSerializer(serializers.ModelSerializer):
@@ -471,6 +453,8 @@ class ComplaintDetailSerializer(ComplaintScheduleSerializer):
 
 class ComplaintCreateSerializer(serializers.ModelSerializer):
     """Сериализатор для создания рекламации"""
+    defective_products = serializers.JSONField(write_only=True, required=False)
+
     initiator_id = serializers.PrimaryKeyRelatedField(
         queryset=User.objects.all(),
         source='initiator',
@@ -546,7 +530,13 @@ class ComplaintCreateSerializer(serializers.ModelSerializer):
             'document_package_link',
             'commercial_offer',
             'commercial_offer_text',
+            'defective_products',
         ]
+
+    def validate_defective_products(self, value):
+        products = ComplaintProductCreateSerializer(data=value, many=True)
+        products.is_valid(raise_exception=True)
+        return products.validated_data
 
     def validate(self, attrs):
         """Валидация: для монтажников обязательно описание проблемы (additional_info)"""
@@ -586,8 +576,10 @@ class ComplaintCreateSerializer(serializers.ModelSerializer):
                 })
         return attrs
     
+    @transaction.atomic
     def create(self, validated_data):
         """Создание рекламации с автоматической установкой инициатора и получателя"""
+        products = validated_data.pop('defective_products', [])
         request = self.context.get('request')
         if request and request.user:
             # Если initiator_id не указан, используем текущего пользователя
@@ -661,7 +653,11 @@ class ComplaintCreateSerializer(serializers.ModelSerializer):
                 # complaint_type уже в validated_data, будет установлен автоматически
                 pass
         
-        return super().create(validated_data)
+        complaint = super().create(validated_data)
+        DefectiveProduct.objects.bulk_create([
+            DefectiveProduct(complaint=complaint, **product) for product in products
+        ])
+        return complaint
 
 
 class ShippingRegistrySerializer(serializers.ModelSerializer):
