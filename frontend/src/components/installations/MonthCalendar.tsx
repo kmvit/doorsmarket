@@ -27,6 +27,7 @@ interface Props {
   onMonthChange: (month: Date) => void
   renderDay?: (day: string) => ReactNode
   dayClassName?: (day: string) => string
+  isDayDisabled?: (day: string) => boolean
   onDayClick?: (day: string) => void
   compact?: boolean
 }
@@ -36,7 +37,7 @@ interface Props {
  * клетке — что передаст renderDay. Компактный вид — для выбора дат в окне
  * назначения.
  */
-const MonthCalendar = ({ month, onMonthChange, renderDay, dayClassName, onDayClick, compact }: Props) => {
+const MonthCalendar = ({ month, onMonthChange, renderDay, dayClassName, isDayDisabled, onDayClick, compact }: Props) => {
   const today = isoDate(new Date())
   const current = month.getMonth()
   const title = month.toLocaleDateString('ru-RU', { month: 'long', year: 'numeric' })
@@ -66,12 +67,13 @@ const MonthCalendar = ({ month, onMonthChange, renderDay, dayClassName, onDayCli
           const outside = d.getMonth() !== current
           // Свой фон дня (занят / выбран) заменяет белый, а не спорит с ним
           const extra = dayClassName?.(day) || ''
+          const disabled = isDayDisabled?.(day)
           return (
             <div
               key={day}
-              onClick={onDayClick ? () => onDayClick(day) : undefined}
+              onClick={onDayClick && !disabled ? () => onDayClick(day) : undefined}
               className={`${extra.includes('bg-') ? '' : 'bg-white'} ${compact ? 'min-h-[2.25rem] p-1' : 'min-h-[6rem] p-1'} ${
-                onDayClick ? 'cursor-pointer [@media(hover:hover)_and_(pointer:fine)]:hover:brightness-95' : ''
+                onDayClick && !disabled ? 'cursor-pointer [@media(hover:hover)_and_(pointer:fine)]:hover:brightness-95' : ''
               } ${outside ? 'opacity-40' : ''} ${extra}`}
             >
               <div className={`text-xs ${compact ? 'text-center' : ''} ${
@@ -79,7 +81,7 @@ const MonthCalendar = ({ month, onMonthChange, renderDay, dayClassName, onDayCli
               }`}
               >
                 {onDayClick ? (
-                  <button type="button" aria-label={d.toLocaleDateString('ru-RU', { dateStyle: 'full' })}
+                  <button type="button" disabled={disabled} aria-label={d.toLocaleDateString('ru-RU', { dateStyle: 'full' })}
                     onClick={e => { e.stopPropagation(); onDayClick(day) }}>
                     {d.getDate()}
                   </button>

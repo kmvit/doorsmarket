@@ -6,6 +6,8 @@ import { installationsAPI, apiErrorText } from '../../api/installations'
 import { QUEUED_MESSAGE, requestQueue, workPhotoIsSending } from '../../services/sync'
 import { Installation, PARTIAL_COMPLETION_REASONS, PartialCompletionReason, formatPeriod, formatPeriodForInstaller, installerPeriod } from '../../types/installations'
 import { selectCanCreateComplaint, useAuthStore } from '../../store/authStore'
+import MonthCalendar, { monthGridRange, monthStart } from './MonthCalendar'
+import type { InstallationPeriod } from '../../types/installations'
 import ModalPortal from './ModalPortal'
 import FileViewer from '../common/FileViewer'
 
@@ -377,6 +379,39 @@ const RescheduleModal = ({ inst, installerId, onClose, onDone }: {
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
+  const [month, setMonth] = useState(() => monthStart(new Date(dateFrom + 'T12:00:00')))
+  const [selectEnd, setSelectEnd] = useState(false)
+  const [schedule, setSchedule] = useState<{ key: string; periods?: InstallationPeriod[]; error?: string }>()
+  const [revision, setRevision] = useState(0)
+  const [first, last] = monthGridRange(month)
+  const start = dateFrom < first ? dateFrom : first
+  const end = dateTo > last ? dateTo : last
+  const key = `${inst.id}:${start}:${end}:${revision}`
+  const periods = schedule?.key === key ? schedule.periods : undefined
+  const loadError = schedule?.key === key ? schedule.error : undefined
+
+  useEffect(() => {
+    let cancelled = false
+    installationsAPI.getRescheduleBusy(inst.id, start, end).then(rows => {
+      if (!cancelled) setSchedule({ key, periods: rows })
+    }).catch(err => {
+      if (!cancelled) setSchedule({ key, error: apiErrorText(err, 'Не удалось загрузить график') })
+    })
+    return () => { cancelled = true }
+  }, [inst.id, start, end, key])
+
+  const busy = (from: string, to: string) =>
+    periods?.some(row => row.date_from <= to && row.date_to >= from)
+  const unavailable = (day: string) => !periods || !!busy(day, day) ||
+    (selectEnd && (day < dateFrom || !!busy(dateFrom, day)))
+  const unchanged = dateFrom === visit.date_from && dateTo === visit.date_to
+  const chooseDay = (day: string) => {
+    if (!selectEnd) setDateFrom(day)
+    setDateTo(day)
+    setSelectEnd(false)
+    setError(null)
+  }
+
   const save = async () => {
     if (!reason.trim()) { setError('Укажите причину переноса'); return }
     setSaving(true)
@@ -387,6 +422,7 @@ const RescheduleModal = ({ inst, installerId, onClose, onDone }: {
       }))
     } catch (err) {
       setError(apiErrorText(err, 'Не удалось перенести дату'))
+      setRevision(value => value + 1)
     } finally {
       setSaving(false)
     }
@@ -395,22 +431,45 @@ const RescheduleModal = ({ inst, installerId, onClose, onDone }: {
   return (
     <ModalPortal>
       <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40" onClick={onClose}>
-        <div className="bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl shadow-xl p-4" onClick={(e) => e.stopPropagation()}>
+        <div className="bg-white w-full max-h-[95dvh] overflow-y-auto sm:max-w-md rounded-t-2xl sm:rounded-2xl shadow-xl p-4" onClick={(e) => e.stopPropagation()}>
           <h2 className="text-lg font-semibold text-gray-900 mb-1">Перенести монтаж #{inst.id}</h2>
           <p className="text-sm text-gray-500 mb-3">
             Сейчас: {formatPeriod(visit.date_from, visit.date_to)}. Новую дату подтвердит сервис-менеджер.
           </p>
-          <div className="flex gap-3 mb-3">
-            <label className="text-sm text-gray-700 flex-1">
-              С
-              <input type="date" value={dateFrom} onChange={(e) => { setDateFrom(e.target.value); if (dateTo < e.target.value) setDateTo(e.target.value) }}
-                className="block w-full rounded-lg border-gray-300 shadow-sm text-sm" />
-            </label>
-            <label className="text-sm text-gray-700 flex-1">
-              По
-              <input type="date" value={dateTo} min={dateFrom} onChange={(e) => setDateTo(e.target.value)}
-                className="block w-full rounded-lg border-gray-300 shadow-sm text-sm" />
-            </label>
+          <div className="grid grid-cols-2 gap-2 mb-2">
+            {[false, true].map(isEnd => {
+              const date = isEnd ? dateTo : dateFrom
+              return (
+                <button key={String(isEnd)} type="button" aria-pressed={isEnd === selectEnd}
+                  className={isEnd === selectEnd ? btnPrimary : btnPlain}
+                  onClick={() => {
+                    setSelectEnd(isEnd)
+                    setMonth(monthStart(new Date(date + 'T12:00:00')))
+                  }}>
+                  {isEnd ? 'По' : 'С'} {date.split('-').reverse().join('.')}
+                </button>
+              )
+            })}
+          </div>
+          <MonthCalendar compact month={month} onMonthChange={setMonth}
+            onDayClick={chooseDay} isDayDisabled={unavailable}
+            dayClassName={day => {
+              if (busy(day, day)) return 'bg-red-50 [&_button]:line-through [&_button]:text-red-700 cursor-not-allowed'
+              if (unavailable(day)) return 'bg-gray-100 opacity-50'
+              return day >= dateFrom && day <= dateTo ? 'bg-primary-100 ring-1 ring-inset ring-primary-500' : ''
+            }}
+          />
+          <div className="my-2 text-xs text-gray-600" aria-live="polite">
+            {loadError ? (
+              <span className="text-red-700">{loadError}{' '}
+                <button type="button" className="underline" onClick={() => setRevision(value => value + 1)}>Повторить</button>
+              </span>
+            ) : !periods ? 'Загрузка графика…' : (
+              <>
+                <span className="inline-block w-3 h-3 bg-red-50 border border-red-200 mr-1" />
+                Занято. {selectEnd ? 'Выберите последний день монтажа.' : 'Для нескольких дней укажите дату «По».'}
+              </>
+            )}
           </div>
           <label className="block text-sm text-gray-700 mb-3">
             Причина переноса <span className="text-red-500">*</span>
@@ -420,7 +479,7 @@ const RescheduleModal = ({ inst, installerId, onClose, onDone }: {
           {error && <div className="mb-3 bg-red-50 border border-red-200 text-red-700 px-3 py-2 rounded-lg text-sm">{error}</div>}
           <div className="flex justify-end gap-2">
             <button type="button" onClick={onClose} className={btnPlain}>Отмена</button>
-            <button type="button" onClick={save} disabled={saving} className={btnPrimary}>
+            <button type="button" onClick={save} disabled={saving || !periods || unchanged || busy(dateFrom, dateTo)} className={btnPrimary}>
               {saving ? 'Сохранение…' : 'Перенести'}
             </button>
           </div>

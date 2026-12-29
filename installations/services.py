@@ -1,5 +1,6 @@
 from django.contrib.auth import get_user_model
 from django.db import transaction
+from django.db.models import Q
 from rest_framework.exceptions import ValidationError
 from django.utils import timezone
 
@@ -328,12 +329,51 @@ def installer_call_failed(inst, actor):
     return sms.send(inst, sms.call_failed(actor), actor=actor, purpose='installer_call_failed')
 
 
+def reschedule_installers(visit, actor_id):
+    if visit.installer_dates:
+        return {actor_id}
+    return {user.pk for user in visit.installers.all()}
+
+
+def busy_periods(visit, installer_ids, start, end):
+    """Занятость без данных клиентов. До решения СМ резервируем обе даты переноса."""
+    from .complaints import scheduled_complaints
+    from .models import InstallationVisit
+
+    periods = set(InstallerCalendarBlock.objects.filter(
+        installer_id__in=installer_ids, date_from__lte=end, date_to__gte=start,
+    ).values_list('date_from', 'date_to'))
+    visits = InstallationVisit.objects.filter(
+        Q(date_from__lte=end, date_to__gte=start) |
+        Q(previous_date_from__lte=end, previous_date_to__gte=start),
+        installers__in=installer_ids, installation__complaint__isnull=True,
+    ).exclude(pk=visit.pk).exclude(
+        installation__status=InstallationStatus.IRRELEVANT,
+    ).prefetch_related('installers').distinct()
+    for other in visits:
+        for installer in other.installers.all():
+            if installer.pk in installer_ids:
+                periods.add(other.dates_for(installer.pk))
+        if (other.previous_date_from and other.previous_date_to
+                and (not other.installer_dates or other.reschedule_requested_by_id in installer_ids)):
+            periods.add((other.previous_date_from, other.previous_date_to))
+    complaints = scheduled_complaints(installer_ids, start, end).select_related(
+        'installer_assigned',
+    ).prefetch_related('additional_visits__installer')
+    for complaint in complaints:
+        for user, first, last in complaint.installer_periods():
+            if user.pk in installer_ids:
+                periods.add((first, last))
+    return sorted((max(first, start), min(last, end)) for first, last in periods
+                  if first <= end and last >= start)
+
+
 @transaction.atomic
 def reschedule_by_installer(inst, *, date_from, date_to, reason, actor):
     visit = inst.current_visit
     if visit.reschedule_requested_at is None:
         visit.previous_date_from, visit.previous_date_to = visit.dates_for(actor.id)
-    _move_installer_dates(visit, actor.id, date_from, date_to)
+    _move_installer_dates(visit, actor.id, date_from, date_to, check_busy=True)
     visit.reschedule_requested_at = timezone.now()
     visit.reschedule_requested_by = actor
     visit.reschedule_reason = reason
@@ -347,9 +387,11 @@ def reschedule_by_installer(inst, *, date_from, date_to, reason, actor):
               f'Подтвердите перенос. Причина: {reason}', f'/orders/installations/{inst.id}', actor)
 
 
-def _move_installer_dates(visit, installer_id, date_from, date_to):
-    affected = [installer_id] if visit.installer_dates else visit.installers.values_list('pk', flat=True)
+def _move_installer_dates(visit, installer_id, date_from, date_to, *, check_busy=False):
+    affected = reschedule_installers(visit, installer_id)
     check_calendar_blocks({pk: (date_from, date_to) for pk in affected})
+    if check_busy and busy_periods(visit, affected, date_from, date_to):
+        raise ValidationError({'detail': 'В выбранном периоде есть занятые дни. Выберите другие даты.'})
     if visit.installer_dates:
         periods = {int(pk): visit.dates_for(pk) for pk in visit.installer_dates}
         periods[installer_id] = (date_from, date_to)

@@ -2,7 +2,7 @@ import apiClient, { LONG_TIMEOUT, publicApiClient } from './client'
 import { db, withOfflineFallback } from '../services/offline'
 import { requestWithQueue } from '../services/sync'
 import {
-  Installation, InstallationEvent, InstallationFields, InstallationFile, InstallationFileKind,
+  Installation, InstallationEvent, InstallationFields, InstallationFile, InstallationFileKind, InstallationPeriod,
   ComplaintInstallationRow, InstallationFilters, InstallationFolderCount, InstallationPrefill, Installer,
   PublicActPage, RatingReport, ScheduleVisit, PartialCompletionReason,
 } from '../types/installations'
@@ -163,6 +163,11 @@ export const installationsAPI = {
     apiClient.post('/installations/calendar-blocks/', { installer_id: installer, date_from: from, date_to: to, comment }),
 
   removeCalendarBlock: (id: number) => apiClient.delete(`/installations/calendar-blocks/${id}/`),
+
+  getRescheduleBusy: async (id: number, dateFrom: string, dateTo: string): Promise<InstallationPeriod[]> =>
+    (await apiClient.get(`/installations/${id}/reschedule-busy/`, {
+      params: { date_from: dateFrom, date_to: dateTo },
+    })).data,
 
   getSchedule: async (dateFrom: string, dateTo: string, installers?: number[]): Promise<ScheduleVisit[]> => {
     const params: Record<string, string> = { date_from: dateFrom, date_to: dateTo }

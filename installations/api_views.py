@@ -645,13 +645,35 @@ class InstallationViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
             return _bad('Не удалось отправить уведомление.')
         return Response(self._detail(inst))
 
-    @action(detail=True, methods=['post'])
-    def reschedule(self, request, pk=None):
-        """Монтажник переносит дату: {date_from, date_to, reason}. СМ потом подтверждает."""
+    @action(detail=True, methods=['get'], url_path='reschedule-busy')
+    def reschedule_busy(self, request, pk=None):
         inst = self.get_object()
         if (error := self._installer_or_sm(request, inst)):
             return error
-        if inst.status != InstallationStatus.PLANNED:
+        visit = inst.current_visit
+        if inst.status != InstallationStatus.PLANNED or not visit:
+            return _bad('Монтаж не запланирован.')
+        if visit.installer_dates and str(request.user.id) not in visit.installer_dates:
+            return _bad('Измените даты монтажников в окне назначения.')
+        start = _parse_date(request.query_params.get('date_from'))
+        end = _parse_date(request.query_params.get('date_to'))
+        if not start or not end or end < start:
+            return _bad('Укажите период.')
+        affected = services.reschedule_installers(visit, request.user.pk)
+        return Response([
+            {'date_from': first.isoformat(), 'date_to': last.isoformat()}
+            for first, last in services.busy_periods(visit, affected, start, end)
+        ])
+
+    @action(detail=True, methods=['post'])
+    @transaction.atomic
+    def reschedule(self, request, pk=None):
+        """Монтажник переносит дату: {date_from, date_to, reason}. СМ потом подтверждает."""
+        inst = self.get_object()
+        inst.refresh_from_db(from_queryset=Installation.objects.select_for_update())
+        if (error := self._installer_or_sm(request, inst)):
+            return error
+        if inst.status != InstallationStatus.PLANNED or not inst.current_visit:
             return _bad('Монтаж не запланирован.')
         date_from = _parse_date(request.data.get('date_from'))
         date_to = _parse_date(request.data.get('date_to')) or date_from

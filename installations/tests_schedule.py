@@ -297,6 +297,25 @@ class StatusFlowTest(ScheduleTestBase):
 
 
 class ScheduleViewTest(ScheduleTestBase):
+    def test_reschedule_calendar_excludes_current_visit_and_checks_whole_team(self):
+        self.assertEqual(self.assign(installers=[self.inst1.pk, self.inst2.pk]).status_code, 200)
+        other = Installation.objects.create(order=self.order, contact_name='Другой клиент')
+        visit = InstallationVisit.objects.create(
+            installation=other, date_from=date(2027, 1, 10), date_to=date(2027, 1, 11),
+        )
+        visit.installers.add(self.inst2)
+        url = f'/api/v1/installations/{self.inst.pk}/reschedule-busy/'
+        params = {'date_from': '2026-11-01', 'date_to': '2027-01-31'}
+        result = self.client_for(self.inst1).get(url, params)
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.data, [{'date_from': '2027-01-10', 'date_to': '2027-01-11'}])
+        self.assertIn(self.client_for(self.foreign_installer).get(url, params).status_code, (403, 404))
+        payload = {'date_from': '2027-01-09', 'date_to': '2027-01-13', 'reason': 'Перенос'}
+        self.assertEqual(self.post(self.inst1, 'reschedule', payload).status_code, 400)
+        self.assertEqual(self.inst.current_visit.date_from, date(2026, 11, 10))
+        payload['date_from'] = '2027-01-13'
+        self.assertEqual(self.post(self.inst1, 'reschedule', payload).status_code, 200)
+
     def test_individual_dates_in_schedule_and_after_rejected_reschedule(self):
         assignments = [
             {'installer_id': self.inst1.id, 'date_from': '2026-11-15', 'date_to': '2026-11-16'},
