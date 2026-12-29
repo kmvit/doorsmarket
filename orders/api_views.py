@@ -1414,9 +1414,10 @@ class OrderViewSet(viewsets.ModelViewSet):
         elif target == OrderStatus.CANCELLED:
             order.mark_cancelled(validated_refusal(request.data.get('refusal')), actor=actor)
         elif target == OrderStatus.ACTIVE:
-            if order.status != OrderStatus.CANCELLED:
+            order.refresh_from_db(from_queryset=Order.objects.select_for_update())
+            if order.status not in (OrderStatus.CANCELLED, OrderStatus.COMPLETED):
                 return Response(
-                    {'detail': 'Вернуть в «Создан» можно только неактуальный заказ.'},
+                    {'detail': 'Вернуть в «Создан» можно только заказы со статусом «Не актуален» или «Выполнен».'},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
             order.mark_restored(actor=actor)

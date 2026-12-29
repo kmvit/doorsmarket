@@ -518,7 +518,7 @@ class Order(models.Model):
         return self.measurements().last()
 
     def mark_restored(self, actor=None):
-        """Возврат из «Не актуален» в «Создан». Подтверждённую неактуальность
+        """Возврат из «Не актуален» или «Выполнен» в «Создан». Подтверждённую неактуальность
         замера тоже снимаем — иначе заказ так и не вернётся в рабочие списки."""
         mr = MeasurementRequest.objects.filter(order=self, is_irrelevant=True).first()
         if mr:
@@ -532,7 +532,9 @@ class Order(models.Model):
                 'irrelevant_requested_at', 'irrelevant_requested_by', 'irrelevant_reason',
                 'is_irrelevant', 'irrelevant_confirmed_at', 'irrelevant_confirmed_by',
             ])
-        return self.change_status(OrderStatus.ACTIVE, actor=actor, description='Заказ возвращён из «Не актуален»')
+        return self.change_status(
+            OrderStatus.ACTIVE, actor=actor, description=f'Заказ возвращён из «{self.get_status_display()}»',
+        )
 
 
 class DoorType(models.TextChoices):

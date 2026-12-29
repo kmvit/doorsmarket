@@ -39,7 +39,7 @@ const OrderStatusWorkflow = ({ order, canManage, onChanged }: Props) => {
   const hint = ORDER_STATUS_HINT[workflowStatus]
   const next = NEXT_STEPS[workflowStatus]
   const canCancel = !['completed', 'installation_completed', 'cancelled'].includes(workflowStatus)
-  const canRestore = workflowStatus === 'cancelled'
+  const canRestore = order.status === 'cancelled' || order.status === 'completed'
 
   const fmt = (d: string | null) => (d ? new Date(d).toLocaleDateString('ru-RU') : '—')
 

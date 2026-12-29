@@ -59,7 +59,17 @@ class RestoreCancelledOrderTest(TestCase):
         self.assertEqual(mr.irrelevant_reason, '')
         self.assertIn(order.id, self._folder_ids('created'))
 
-    def test_only_from_cancelled(self):
+    def test_restore_completed(self):
+        order = self._order(OrderStatus.COMPLETED)
+        response = self._restore(order)
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['status'], OrderStatus.ACTIVE)
+        self.assertIn(order.id, self._folder_ids('created'))
+        self.assertEqual(self._restore(order).status_code, 400)
+        entry = order.activity_logs.get(old_status=OrderStatus.COMPLETED, new_status=OrderStatus.ACTIVE)
+        self.assertEqual(entry.description, 'Заказ возвращён из «Выполнен»')
+
+    def test_cannot_restore_paid(self):
         order = self._order(OrderStatus.PAID)
         self.assertEqual(self._restore(order).status_code, 400)
         order.refresh_from_db()
