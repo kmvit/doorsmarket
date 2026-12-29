@@ -1345,7 +1345,7 @@ def manager_production(request):
 
 
 @login_required(login_url='/api/v1/login/')
-@role_required(['complaint_department', 'admin', 'leader'])
+@role_required(['complaint_department', 'admin'])
 def or_factory_complaints(request):
     """Работа ОР с фабричными рекламациями"""
     
@@ -1365,10 +1365,6 @@ def or_factory_complaints(request):
         'initiator', 'recipient', 'manager', 'production_site', 'reason'
     ).order_by('-created_at')
     
-    if request.user.role == 'multi_city_leader':
-        from .api_views import city_leader_complaints_q
-        complaints = complaints.filter(city_leader_complaints_q(request.user))
-
     if request.method == 'POST':
         action = request.POST.get('action')
         complaint_id = request.POST.get('complaint_id')

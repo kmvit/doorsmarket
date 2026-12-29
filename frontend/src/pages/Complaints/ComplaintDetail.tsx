@@ -1249,7 +1249,7 @@ const ComplaintDetail = () => {
                 )}
 
                 {/* Действия для ОР */}
-                {(user?.role === 'complaint_department' || user?.role === 'admin' || (user?.role === 'leader' || user?.role === 'multi_city_leader' || user?.role === 'group_leader')) && (
+                {canDoComplaintDeptActions && (
                   <>
                     {currentComplaint.complaint_type === 'factory' && 
                      ['sent', 'factory_response_overdue', 'factory_dispute', 'production_review'].includes(currentComplaint.status) && (

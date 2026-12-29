@@ -12,6 +12,7 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.test import TestCase
+from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -80,6 +81,23 @@ class ProductionReviewTest(TestCase):
         self.assertEqual(self._review(self.complaint, self._day(3), user=self.sm).status_code, 403)
         done = self._complaint(status=ComplaintStatus.FACTORY_APPROVED)
         self.assertEqual(self._review(done, self._day(3)).status_code, 400)
+
+    def test_leader_cannot_decide_for_department(self, *_):
+        leader = User.objects.create_user(username='leader', role='leader', city=self.manager.city)
+        self.api.force_authenticate(leader)
+        url = f'/api/v1/complaints/{self.complaint.pk}/'
+        self.assertEqual(self.api.get(url).status_code, 200)
+        self.assertEqual(self.api.patch(url, {'additional_info': 'Комментарий'}).status_code, 200)
+        self.client.force_login(leader)
+        for action, status in [('factory_approve', 'factory_approved'), ('factory_reject', 'factory_rejected')]:
+            self.assertEqual(self.api.post(url + action + '/').status_code, 403)
+            self.assertEqual(self.api.patch(url, {'status': status}).status_code, 403)
+            response = self.client.post(reverse('projects:or_factory_complaints'), {
+                'complaint_id': self.complaint.pk, 'action': action, 'reject_reason': 'Причина',
+            })
+            self.assertRedirects(response, reverse('users:web_dashboard'), fetch_redirect_response=False)
+            self.complaint.refresh_from_db()
+            self.assertEqual(self.complaint.status, ComplaintStatus.SENT)
 
     def test_auto_overdue_skips_production_review(self, *_):
         self._review(self.complaint, self._day(3))

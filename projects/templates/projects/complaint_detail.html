@@ -486,7 +486,7 @@
                             {% endif %}
                         {% endif %}
                         
-                        {% if user.role == 'complaint_department' or user.role == 'admin' or user.role == 'leader' or user.role == 'multi_city_leader' %}
+                        {% if user.role == 'complaint_department' or user.role == 'admin' %}
                             <!-- Действия для ОР -->
                             {% if complaint.complaint_type == 'factory' and complaint.status in 'sent,factory_response_overdue,factory_dispute' %}
                             <div class="p-4 border-2 border-orange-300 rounded-xl bg-gradient-to-br from-orange-50 to-amber-50 mb-3">

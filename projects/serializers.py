@@ -322,6 +322,18 @@ class ComplaintDetailSerializer(ComplaintScheduleSerializer):
             if not in_manager_salon(actor, manager, attrs['source_order']):
                 raise serializers.ValidationError({'source_order': 'Выберите заказ своего салона.'})
         instance = self.instance
+        if instance and actor and actor.role in ('leader', 'multi_city_leader', 'group_leader'):
+            decision_fields = ('factory_response_date', 'factory_reject_reason', 'factory_approve_comment')
+            decision_changed = any(
+                field in attrs and attrs[field] != getattr(instance, field) for field in decision_fields
+            )
+            factory_status_changed = (
+                attrs.get('status', instance.status) != instance.status
+                and (instance.complaint_type == ComplaintType.FACTORY
+                     or attrs.get('complaint_type') == ComplaintType.FACTORY)
+            )
+            if decision_changed or factory_status_changed:
+                raise PermissionDenied('Руководитель не может менять решение отдела рекламаций.')
         if source_order and source_order != getattr(instance, 'source_order', None):
             from orders.api_views import get_orders_queryset_for_user
             if not actor or not get_orders_queryset_for_user(actor).filter(pk=source_order.pk).exists():
